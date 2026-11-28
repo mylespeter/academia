@@ -49,6 +49,8 @@ export default function ProfilePage() {
   const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
   const [saving, setSaving] = useState(false);
   const [upload, setUpload] = useState(false);
+  // Tous les hooks AVANT le « if (!me) return » (sinon l'ordre des hooks change entre deux rendus)
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -84,7 +86,6 @@ export default function ProfilePage() {
     }
   };
 
-  const [avatarBusy, setAvatarBusy] = useState(false);
   const avatar = async (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
