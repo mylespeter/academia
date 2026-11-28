@@ -54,6 +54,7 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
     });
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const caretRef = useRef<HTMLSpanElement>(null);
   const cancel = useRef(false);
   const cleared = useRef(false);
   const lineResolver = useRef<((v: string | null) => void) | null>(null);
@@ -325,6 +326,8 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
+    // La ligne de commande reste toujours visible, même si la page elle-même doit défiler
+    if (!minimized) caretRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
   const focus = () => {
@@ -431,7 +434,7 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
               "cmd-scroll relative cursor-text overflow-y-auto px-1.5 py-1",
               // Téléphone : pas de retour à la ligne forcé (comme une vraie console), défilement horizontal
               narrow && "overflow-x-auto",
-              maximized ? "min-h-0 flex-1" : "h-[min(540px,68vh)]"
+              maximized ? "min-h-0 flex-1" : "h-[min(540px,68dvh)]"
             )}
             style={{
               background: bg,
@@ -453,7 +456,7 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
                   <>
                     {promptText}
                     {before}
-                    <span className="cmd-caret">
+                    <span ref={caretRef} className="cmd-caret">
                       {at}
                     </span>
                     {after}
