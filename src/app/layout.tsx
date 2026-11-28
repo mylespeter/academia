@@ -1,11 +1,14 @@
 import { BusyOverlay } from "@/components/busy-overlay";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/ui/toast";
 import { ConfirmProvider } from "@/components/ui/overlay";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+
+// Android : le clavier réduit la page au lieu de la recouvrir (le champ en cours reste visible)
+export const viewport: Viewport = { width: "device-width", initialScale: 1, interactiveWidget: "resizes-content" };
 
 export const metadata: Metadata = {
   title: { default: "Academia", template: "%s · Academia" },

@@ -55,6 +55,20 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const caretRef = useRef<HTMLSpanElement>(null);
+  // Zone réellement visible à l'écran (se réduit quand le clavier du téléphone s'ouvre)
+  const [vv, setVv] = useState<{ h: number; top: number } | null>(null);
+  useEffect(() => {
+    const v = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!v) return;
+    const on = () => setVv({ h: v.height, top: v.offsetTop });
+    on();
+    v.addEventListener("resize", on);
+    v.addEventListener("scroll", on);
+    return () => {
+      v.removeEventListener("resize", on);
+      v.removeEventListener("scroll", on);
+    };
+  }, []);
   const cancel = useRef(false);
   const cleared = useRef(false);
   const lineResolver = useRef<((v: string | null) => void) | null>(null);
@@ -326,16 +340,24 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-    // La ligne de commande reste toujours visible, même si la page elle-même doit défiler
-    if (!minimized) caretRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // La saisie invisible suit le curseur : quand le clavier s'ouvre, le navigateur
+    // fait défiler jusqu'à elle, donc jusqu'à la ligne de commande (et pas tout en bas).
+    const c = caretRef.current;
+    const inp = inputRef.current;
+    if (c && inp) {
+      inp.style.top = `${c.offsetTop}px`;
+      inp.style.left = `${Math.min(c.offsetLeft, Math.max(0, (el?.scrollWidth ?? 0) - 2))}px`;
+    }
+    // La ligne de commande reste visible pendant la saisie
+    if (!minimized && c && document.activeElement === inp) c.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
   const focus = () => {
     if (window.getSelection()?.toString()) return; // laisser copier le texte sélectionné
-    inputRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
   };
   useEffect(() => {
-    if (mode !== "loading" && !editor) inputRef.current?.focus();
+    if (mode !== "loading" && !editor) inputRef.current?.focus({ preventScroll: true });
   }, [mode, editor]);
 
   const restart = () => {
@@ -406,8 +428,9 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
       <div
         className={cn(
           "overflow-hidden border border-[#3c3c3c] bg-[#0C0C0C]",
-          maximized ? "fixed inset-0 z-[120] flex flex-col" : "relative rounded-lg"
+          maximized ? "fixed inset-x-0 top-0 z-[120] flex h-dvh flex-col" : "relative rounded-lg"
         )}
+        style={maximized && vv ? { top: vv.top, height: vv.h } : undefined}
       >
         {/* Barre de titre façon Windows 10 */}
         <div className="flex h-8 shrink-0 select-none items-center bg-white text-[12px] text-black dark:bg-[#1f1f1f] dark:text-white">
@@ -444,6 +467,7 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
               fontFamily: '"Cascadia Mono", Consolas, "Lucida Console", ui-monospace, "SF Mono", Menlo, "Roboto Mono", "Droid Sans Mono", "DejaVu Sans Mono", "Noto Sans Mono", monospace',
               fontSize,
               lineHeight: 1.3,
+              ...(!maximized && vv ? { maxHeight: Math.max(160, vv.h - 120) } : null),
               letterSpacing: 0,
             }}
           >
@@ -482,7 +506,7 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
               autoCorrect="off"
               spellCheck={false}
               aria-label="Saisie de commande"
-              className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
+              className="pointer-events-none absolute left-0 top-0 h-4 w-px opacity-0"
             />
           </div>
         )}
