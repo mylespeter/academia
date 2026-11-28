@@ -37,6 +37,11 @@ export const cacheGet = <T>(url: string, maxAge = MAX_AGE): T | undefined => {
 };
 export const cacheSet = (url: string, data: unknown) => store.set(url, { data, at: Date.now() });
 export const cacheHas = (url: string) => store.has(url);
+/** Âge (ms) de l'entrée en cache, Infinity si absente. */
+export const cacheAge = (url: string) => {
+  const e = store.get(url);
+  return e ? Date.now() - e.at : Infinity;
+};
 
 export function trackMount(url: string) {
   mounted.set(url, (mounted.get(url) || 0) + 1);

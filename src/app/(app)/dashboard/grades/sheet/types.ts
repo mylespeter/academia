@@ -37,4 +37,5 @@ export type Sheet = {
   teachers: { name: string; title: string | null }[];
   /** Échelle de la note pondérée (10 par défaut). */
   scale: number;
+  school?: { name: string | null; academic_year: string | null; pass_mark: number };
 };

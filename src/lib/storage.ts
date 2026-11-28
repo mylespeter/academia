@@ -35,6 +35,21 @@ export function safeFileName(name: string) {
 }
 
 export async function uploadFile(bucket: string, path: string, file: Blob | ArrayBuffer | Buffer, contentType?: string) {
+  // Fichier déjà dans le stockage : déplacement interne (aucun octet ne passe par le serveur)
+  if (file instanceof StagedFile) {
+    const s = client().storage;
+    if (bucket === BUCKET_PRIVATE) {
+      await s.from(BUCKET_PRIVATE).remove([path]).catch(() => {});
+      const { error } = await s.from(BUCKET_PRIVATE).move(file.stagedPath, path);
+      if (error) throw new Error(`Échec de l'enregistrement du fichier : ${error.message}`);
+      return path;
+    }
+    // Autre bucket (photos de profil, ≤ 5 Mo) : copie
+    const buf = await file.arrayBuffer();
+    const { error } = await s.from(bucket).upload(path, buf, { contentType: contentType || file.type, upsert: true });
+    if (error) throw new Error(`Échec de l'envoi du fichier : ${error.message}`);
+    return path;
+  }
   const { error } = await client().storage.from(bucket).upload(path, file, { contentType, upsert: true });
   if (error) throw new Error(`Échec de l'envoi du fichier : ${error.message}`);
   return path;
@@ -74,12 +89,30 @@ export async function createStagedUpload(userId: string, name: string) {
   return { path, url: data.signedUrl };
 }
 
-/** Récupère un fichier déposé en zone d'attente par cet utilisateur (et le retire de la zone). */
-export async function takeStagedFile(userId: string, staged: { path: string; name: string; type?: string }) {
+/**
+ * Fichier déjà déposé dans le stockage par le navigateur (zone d'attente).
+ * Se comporte comme un File, mais son contenu n'est téléchargé que si une route le lit
+ * (ex. import Excel). Passé à uploadFile(), il est simplement déplacé dans Supabase :
+ * les octets ne transitent jamais par le serveur (Vercel).
+ */
+export class StagedFile extends File {
+  readonly stagedPath: string;
+  constructor(stagedPath: string, name: string, type: string, realSize: number) {
+    super([], name, { type: type || "application/octet-stream" });
+    this.stagedPath = stagedPath;
+    // Taille réelle du fichier déposé (le contenu n'est pas chargé en mémoire)
+    Object.defineProperty(this, "size", { value: realSize, enumerable: true });
+  }
+  override async arrayBuffer() {
+    const { data, error } = await client().storage.from(BUCKET_PRIVATE).download(this.stagedPath);
+    if (error || !data) throw new Error("Fichier envoyé introuvable, réessayez");
+    client().storage.from(BUCKET_PRIVATE).remove([this.stagedPath]).catch(() => {});
+    return data.arrayBuffer();
+  }
+}
+
+/** Référence vers un fichier déposé par CET utilisateur (contrôle du chemin). */
+export function takeStagedFile(userId: string, staged: { path: string; name: string; type?: string; size?: number }) {
   if (!staged.path.startsWith(`${STAGING_PREFIX}/${userId}/`) || staged.path.includes("..")) throw new Error("Fichier non autorisé");
-  const { data, error } = await client().storage.from(BUCKET_PRIVATE).download(staged.path);
-  if (error || !data) throw new Error("Fichier envoyé introuvable, réessayez");
-  const file = new File([data], staged.name || "fichier", { type: staged.type || data.type || "application/octet-stream" });
-  client().storage.from(BUCKET_PRIVATE).remove([staged.path]).catch(() => {});
-  return file;
+  return new StagedFile(staged.path, staged.name || "fichier", staged.type || "", Math.max(0, Number(staged.size) || 0));
 }

@@ -329,17 +329,17 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
                           const p = a.score != null ? (Number(a.score) / Number(a.max_score)) * 100 : null;
                           return (
                             <tr key={a.id} className="hover:bg-subtle">
-                              <td className="px-5 py-2.5">
-                                <div className="flex items-center gap-2">
-                                  <span className="h-2 w-2 rounded-full" style={{ background: a.category_color }} />
-                                  <span className="font-medium">{a.label}</span>
+                              <td className="px-3 py-2.5 sm:px-5">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: a.category_color }} />
+                                  <span className="min-w-0 break-words font-medium">{a.label}</span>
                                   {!a.is_published && <Badge>non publiée</Badge>}
                                   {a.source === "exam" && <Badge tone="green">test en ligne</Badge>}
                                 </div>
                                 {a.comment && <div className="mt-0.5 pl-4 text-xs text-muted">{a.comment}</div>}
                               </td>
                               <td className="hidden px-3 py-2.5 text-xs text-muted sm:table-cell">{a.held_on ? fmtDate(a.held_on) : ""}</td>
-                              <td className="w-36 px-5 py-2.5 text-right">
+                              <td className="w-24 px-3 py-2.5 sm:w-36 sm:px-5 text-right">
                                 {a.is_absent ? (
                                   <Badge tone="amber">Absent</Badge>
                                 ) : a.score != null ? (

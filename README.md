@@ -136,3 +136,22 @@ src/
 7. Avant le premier déploiement, testez en local : `npm install && npm run build && npm start`.
 
 Au premier démarrage, le schéma de la base et le compte admin sont créés automatiquement (comme en local).
+
+## Réduire la consommation Vercel (ce qui tourne où)
+
+| Tâche | Où ça tourne |
+|---|---|
+| Présence « en ligne » | Supabase Realtime (Presence). « Vu à » mis à jour dans la requête de session (plus de battement de cœur) |
+| Diffusion temps réel | Postgres → `realtime.send()` (Broadcast from Database), repli REST si indisponible |
+| Envoi de fichiers ≥ 512 Ko | Navigateur → Supabase Storage directement ; le serveur ne fait que **déplacer** le fichier dans Supabase |
+| Téléchargements, photos | Liens signés / publics Supabase (aucun octet via Vercel) |
+| Réponses d'examen | Gardées sur l'appareil, envoyées par lots (2,5 s après la dernière frappe, 6 s max) |
+| Saisie des cotes | File locale, envoi par lots toutes les ~2 s |
+| Rafraîchissement des pages | Temps réel ; pas de rechargement si les données ont < 15 s ; filet de sécurité 5 min (30 s si temps réel coupé) |
+| Navigation | Pages visitées réutilisées 60 s, pas de préchargement automatique des liens du menu |
+| Mots de passe (bcrypt) | **Postgres / pgcrypto** (dans Supabase). Repli bcryptjs si pgcrypto absent |
+| Excel : imports, fiche de cotation, exports des tableaux, modèle d'import, réponses aux formulaires | **Navigateur** (ExcelJS chargé à la demande) |
+
+Restent sur Vercel : l'authentification (cookie httpOnly), les règles d'accès par rôle, les lectures/écritures en base
+et l'envoi d'e-mails — des tâches qui attendent surtout le réseau. Or le quota Hobby (4 h d'« Active CPU » / mois)
+ne compte que le calcul, pas l'attente des requêtes à la base : ces appels coûtent très peu.

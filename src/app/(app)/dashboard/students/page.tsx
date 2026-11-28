@@ -138,7 +138,7 @@ function StudentsPage() {
         count={data?.length}
         description={me.role === "admin" ? "Tous les étudiants de l'établissement. Cliquez sur une ligne pour ouvrir la fiche." : "Les étudiants inscrits à vos cours. Cliquez sur une ligne pour ouvrir la fiche."}
         actions={
-          <div className="w-72">
+          <div className="w-full sm:w-72">
             <Select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
               <option value="">{me.role === "admin" ? "Tous les cours" : "Tous mes cours"}</option>
               {(courses || []).map((c) => (

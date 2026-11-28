@@ -185,3 +185,20 @@
 .cmd-scroll::-webkit-scrollbar { width: 14px; }
 .cmd-scroll::-webkit-scrollbar-track { background: #171717; }
 .cmd-scroll::-webkit-scrollbar-thumb { background: #5a5a5a; border: 3px solid #171717; }
+
+/* ─── Responsive ───
+ * Dans une grille, une colonne prend par défaut la largeur minimale de son contenu :
+ * un seul élément large (onglets, graphique, texte sans espace…) élargissait toute la page
+ * sur mobile, qui était alors coupée à droite. Les enfants de grille peuvent rétrécir. */
+.grid > * { min-width: 0; }
+/* Longs mots (e-mails, noms de fichiers, matricules) : retour à la ligne plutôt que débordement */
+main { overflow-wrap: anywhere; }
+main table, main pre, main code, main .tabular { overflow-wrap: normal; }
+
+/* Mobile : évite le zoom automatique d'iOS dans les champs et le débordement horizontal de la page */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overflow-x: clip; }
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+  .cmd-root input, .cmd-root textarea { font-size: inherit; }
+}

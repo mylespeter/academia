@@ -190,7 +190,7 @@ function SheetPage() {
         actions={
           <>
             <GradeSyncStatus />
-            <div className="w-72">
+            <div className="w-full sm:w-72">
               <Select value={courseId || ""} onChange={(e) => setCourseId(e.target.value)}>
                 {(courses || []).map((c) => (
                   <option key={c.id} value={c.id}>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
-import { cacheGet, cacheHas, cacheSet, onInvalidate, trackMount } from "@/lib/query-cache";
+import { cacheAge, cacheGet, cacheHas, cacheSet, onInvalidate, trackMount } from "@/lib/query-cache";
 import { useRealtime, useRealtimeCtx, type Signal } from "@/components/realtime-provider";
 
 interface Options {
@@ -10,12 +10,15 @@ interface Options {
   live?: string[];
   /** Filtre optionnel sur le signal reçu. */
   when?: (s: Signal) => boolean;
-  /** Intervalle de rafraîchissement (ms). Par défaut : 15 s si le temps réel n'est pas connecté. */
+  /** Intervalle de rafraîchissement (ms). Par défaut : 30 s si le temps réel n'est pas connecté, sinon 5 min (filet de sécurité). */
   poll?: number;
 }
 
+/** Données plus récentes que ce délai : pas de rechargement au retour sur la page / l'onglet (le temps réel suffit). */
+const FRESH_MS = 15_000;
+
 /**
- * Chargement de données toujours à jour :
+ * Chargement de données toujours à jour, en limitant les appels serveur :
  *  - cache court (20 s) pour une navigation fluide, jamais d'ancien état après une action ;
  *  - rechargement silencieux sur signal temps réel, retour sur l'onglet, retour arrière (bfcache) ;
  *  - polling de secours si le temps réel est indisponible.
@@ -27,6 +30,8 @@ export function useQuery<T>(url: string | null, opts: Options = {}) {
   const ctrl = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { connected } = useRealtimeCtx();
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
 
   const load = useCallback(
     async (silent = false) => {
@@ -60,7 +65,8 @@ export function useQuery<T>(url: string | null, opts: Options = {}) {
     const cached = cacheGet<T>(url);
     setData(cached);
     setLoading(cached === undefined);
-    load(cached !== undefined);
+    // Données toutes fraîches et temps réel actif : inutile de rappeler le serveur
+    if (cached === undefined || cacheAge(url) > FRESH_MS || !connectedRef.current) load(cached !== undefined);
     const untrack = trackMount(url);
     return () => {
       untrack();
@@ -86,8 +92,8 @@ export function useQuery<T>(url: string | null, opts: Options = {}) {
 
   // Polling de secours
   useEffect(() => {
-    // Temps réel coupé : 15 s. Connecté : filet de sécurité toutes les 60 s (si un signal se perd).
-    const every = opts.poll ?? (opts.live?.length ? (connected ? 60_000 : 15_000) : 0);
+    // Temps réel coupé : 30 s. Connecté : simple filet de sécurité toutes les 5 min.
+    const every = opts.poll ?? (opts.live?.length ? (connected ? 300_000 : 30_000) : 0);
     if (!every || !url) return;
     const t = setInterval(() => document.visibilityState === "visible" && load(true), every);
     return () => clearInterval(t);
@@ -95,7 +101,9 @@ export function useQuery<T>(url: string | null, opts: Options = {}) {
 
   // Retour sur l'onglet, retour arrière depuis le cache du navigateur, reconnexion réseau
   useEffect(() => {
-    const onVis = () => document.visibilityState === "visible" && load(true);
+    // Retour sur l'onglet : rechargement seulement si les données ont plus de 15 s
+    const stale = () => !url || cacheAge(url) > FRESH_MS;
+    const onVis = () => document.visibilityState === "visible" && stale() && load(true);
     const onShow = (e: PageTransitionEvent) => e.persisted && load(true);
     const onOnline = () => load(true);
     document.addEventListener("visibilitychange", onVis);

@@ -4,7 +4,7 @@
  * au premier accès à la base : aucune action manuelle dans Supabase.
  * Toutes les instructions sont idempotentes (if not exists / or replace).
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA_SQL = /* sql */ `
 -- ═══════════════════════ Fonctions utilitaires ═══════════════════════
@@ -434,6 +434,13 @@ alter table exams add column if not exists include_in_sheet boolean not null def
 -- Maxima par défaut : 10
 alter table grade_categories alter column default_max set default 10;
 update grade_categories set default_max = 10 where code in ('PRJ','EX') and default_max = 20;
+
+-- v6 : hachage des mots de passe dans Postgres (pgcrypto, déjà présent sur Supabase)
+do $$ begin
+  create extension if not exists pgcrypto;
+exception when others then
+  raise notice 'pgcrypto indisponible : le hachage restera côté serveur';
+end $$;
 
 -- v5 : nettoyage des notifications non lues en double (on garde la plus récente)
 delete from notifications n

@@ -1,8 +1,7 @@
 import "server-only";
-import bcrypt from "bcryptjs";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
-import { sql, ensureSchema } from "../db";
+import { sql, ensureSchema, hashPasswordDb, verifyPasswordDb } from "../db";
 import { publicUrl } from "../storage";
 import { SESSION_COOKIE, SESSION_DAYS, signSession, verifySession, type Role } from "./jwt";
 
@@ -23,8 +22,9 @@ export interface SessionUser {
   must_change_password: boolean;
 }
 
-export const hashPassword = (pw: string) => bcrypt.hash(pw, 11);
-export const verifyPassword = (pw: string, hash: string) => bcrypt.compare(pw, hash);
+/** Hachage / vérification exécutés dans Postgres (pgcrypto) : aucun CPU consommé sur Vercel. */
+export const hashPassword = (pw: string) => hashPasswordDb(pw);
+export const verifyPassword = (pw: string, hash: string | null | undefined) => verifyPasswordDb(pw, hash);
 
 /** Règles de mot de passe. Pour l'instant : aucune restriction, seulement non vide. */
 export function passwordIssues(pw: string): string | null {
@@ -73,12 +73,20 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const claims = await verifySession(jar.get(SESSION_COOKIE)?.value);
   if (!claims) return null;
   await ensureSchema();
+  // Une seule requête : vérifie la session ET met à jour « vu à » (au plus toutes les 2 min).
+  // Remplace l'ancien battement de cœur /api/presence (1 appel serveur par minute et par utilisateur).
   const rows = await sql`
-    select u.id, u.username, u.email, u.matricule, u.role, u.first_name, u.middle_name, u.last_name, u.full_name,
-           u.promotion, u.title, u.avatar_path, u.must_change_password
-    from sessions s join users u on u.id = s.user_id
-    where s.id = ${claims.sid} and s.user_id = ${claims.sub} and s.revoked_at is null
-      and s.expires_at > now() and u.is_active`;
+    with me as (
+      select u.id, u.username, u.email, u.matricule, u.role, u.first_name, u.middle_name, u.last_name, u.full_name,
+             u.promotion, u.title, u.avatar_path, u.must_change_password, u.last_seen_at
+      from sessions s join users u on u.id = s.user_id
+      where s.id = ${claims.sid} and s.user_id = ${claims.sub} and s.revoked_at is null
+        and s.expires_at > now() and u.is_active
+    ), touch as (
+      update users set last_seen_at = now()
+      where id = (select id from me) and (last_seen_at is null or last_seen_at < now() - interval '2 minutes')
+    )
+    select * from me`;
   const u = rows[0];
   if (!u) return null;
   return {

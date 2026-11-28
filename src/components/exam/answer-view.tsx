@@ -1,7 +1,8 @@
 "use client";
 
-import { CheckCircle2, Circle, Download, Paperclip, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, Download, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { FileChip } from "@/components/file-icon";
 
 export type AttemptQuestion = {
   id: string;
@@ -57,9 +58,7 @@ export function QuestionAttachment({ q }: { q: AttemptQuestion }) {
     // eslint-disable-next-line @next/next/no-img-element
     <img src={q.attachment_url} alt="" className="mt-3 max-h-80 rounded-xl border border-line object-contain" />
   ) : (
-    <a href={q.attachment_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-accent hover:bg-hover">
-      <Paperclip className="h-4 w-4" /> {q.attachment_name}
-    </a>
+    <FileChip name={q.attachment_name || "Pièce jointe"} href={q.attachment_url} className="mt-3 w-fit min-w-[240px]" trailing={<Download className="h-4 w-4 shrink-0 text-faint" />} />
   );
 }
 
@@ -104,9 +103,7 @@ export function AnswerView({ q }: { q: AttemptQuestion }) {
   }
   if (q.type === "file")
     return q.file_name ? (
-      <a href={q.file_url || "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm text-accent hover:bg-hover">
-        <Download className="h-4 w-4" /> {q.file_name}
-      </a>
+      <FileChip name={q.file_name} href={q.file_url} className="w-fit min-w-[240px]" trailing={<Download className="h-4 w-4 shrink-0 text-faint" />} />
     ) : (
       <p className="text-sm italic text-faint">Aucun fichier déposé</p>
     );

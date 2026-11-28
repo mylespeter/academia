@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /* ─── Jauge à graduations (inspirée "Customer Satisfaction Score") ─── */
@@ -90,9 +90,25 @@ function ChartFrame({
   centered?: boolean;
 }) {
   const n = labels.length;
-  const every = Math.max(1, Math.ceil(n / 7));
+  // Nombre de libellés X selon la largeur réelle (≈ 1 libellé / 70 px) : pas de chevauchement sur mobile
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(600);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const maxLabels = Math.max(2, Math.floor((w - PLOT.left - PLOT.right) / 70));
+  const every = Math.max(1, Math.ceil(n / maxLabels));
+  const move = (clientX: number, el: HTMLElement) => {
+    if (!onMove) return;
+    const r = el.getBoundingClientRect();
+    onMove(Math.min(1, Math.max(0, (clientX - r.left) / r.width)));
+  };
   return (
-    <div className="relative select-none" style={{ height }}>
+    <div ref={ref} className="relative select-none" style={{ height }}>
       {/* Graduations Y */}
       {ticks.map((t) => {
         const y = `calc(${PLOT.top}px + (100% - ${PLOT.top + PLOT.bottom}px) * ${1 - t / top})`;
@@ -107,12 +123,9 @@ function ChartFrame({
       <div
         className="absolute"
         style={{ left: PLOT.left, right: PLOT.right, top: PLOT.top, bottom: PLOT.bottom }}
-        onMouseMove={(e) => {
-          if (!onMove) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          onMove(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
-        }}
-        onMouseLeave={onLeave}
+        onPointerMove={(e) => move(e.clientX, e.currentTarget)}
+        onPointerDown={(e) => move(e.clientX, e.currentTarget)}
+        onPointerLeave={onLeave}
       >
         {children}
         {overlay}

@@ -199,7 +199,7 @@ export function UserDrawer({ open, onClose, user, onSaved }: { open: boolean; on
         ]}
       />
       {tab === "identity" && (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nom" required>
             <Input value={f.last_name} onChange={(e) => set("last_name", e.target.value)} />
           </Field>
@@ -239,7 +239,7 @@ export function UserDrawer({ open, onClose, user, onSaved }: { open: boolean; on
       )}
       {tab === "account" && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Rôle">
               <Select value={f.role} onChange={(e) => set("role", e.target.value as Form["role"])}>
                 <option value="student">Étudiant</option>

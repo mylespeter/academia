@@ -58,5 +58,6 @@ export async function middleware(req: NextRequest) {
 export const config = {
   // Les routes /api sont exclues : elles vérifient elles-mêmes la session (lib/api.ts → route()),
   // ce qui évite aussi la limite de taille de corps imposée par le middleware (envois de fichiers).
-  matcher: ["/((?!api/|_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:png|jpg|jpeg|svg|webp|ico|txt)$).*)"],
+  // Fichiers statiques exclus : le middleware compte dans le quota « Active CPU » de Vercel
+  matcher: ["/((?!api/|_next/static|_next/image|brand/|favicon.ico|icon.svg|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|txt|xml|json|woff2?|ttf|map)$).*)"],
 };

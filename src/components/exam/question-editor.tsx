@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
+import { FileChip } from "@/components/file-icon";
 
 export type QType = "single" | "multiple" | "true_false" | "short_text" | "long_text" | "number" | "file";
 export interface QDraft {
@@ -146,19 +147,24 @@ export function QuestionEditor({
 
         <div className="flex items-center gap-3">
           {q.attachment_path ? (
-            <span className="inline-flex items-center gap-2 rounded-lg border border-line px-2.5 py-1 text-xs">
-              <Paperclip className="h-3.5 w-3.5 text-muted" />
-              {q.attachment_url ? (
-                <a href={q.attachment_url} target="_blank" className="text-accent hover:underline" rel="noreferrer">
-                  {q.attachment_name}
-                </a>
-              ) : (
-                q.attachment_name
-              )}
-              <button onClick={() => set({ attachment_path: null, attachment_name: null, attachment_url: null })} className="text-faint hover:text-red-600">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </span>
+            <FileChip
+              compact
+              name={q.attachment_name || "Pièce jointe"}
+              href={q.attachment_url}
+              className="w-fit min-w-[200px]"
+              trailing={
+                <button
+                  onClick={(e) => {
+                    e.preventDefault();
+                    set({ attachment_path: null, attachment_name: null, attachment_url: null });
+                  }}
+                  title="Retirer la pièce jointe"
+                  className="ml-1 text-faint hover:text-red-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              }
+            />
           ) : (
             <button
               onClick={() => fileRef.current?.click()}

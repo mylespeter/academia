@@ -16,7 +16,7 @@ export const POST = route(async (req, { user }) => {
   if (file.size > 5 * 1024 * 1024) throw bad("Image trop lourde (max. 5 Mo)");
   const ext = file.type.split("/")[1].replace("jpeg", "jpg");
   const path = `${target}/${Date.now()}.${ext}`;
-  await uploadFile(BUCKET_PUBLIC, path, await file.arrayBuffer(), file.type);
+  await uploadFile(BUCKET_PUBLIC, path, file, file.type);
   const [old] = await sql`select avatar_path from users where id = ${target}`;
   await sql`update users set avatar_path = ${path} where id = ${target}`;
   if (old?.avatar_path) await removeFiles(BUCKET_PUBLIC, [old.avatar_path]).catch(() => {});

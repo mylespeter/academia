@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: { bodySizeLimit: "25mb" },
+    // Pages déjà visitées réutilisées côté navigateur (moins d'appels serveur sur Vercel).
+    // Les données restent à jour : elles viennent de l'API (cache invalidé en temps réel).
+    staleTimes: { dynamic: 60, static: 300 },
   },
   // Le code est fortement typé, mais la vérification TypeScript ne bloque pas le build
   // (lancez `npm run typecheck` pour l'exécuter séparément).

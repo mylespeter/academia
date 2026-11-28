@@ -20,10 +20,12 @@ type Opts = {
 };
 
 /**
- * Au-delà de ce seuil, un fichier part directement du navigateur vers le stockage
- * (Vercel refuse les requêtes de plus de 4,5 Mo). En dessous, envoi classique.
+ * Au-delà de ce seuil, un fichier part directement du navigateur vers Supabase Storage :
+ * le serveur (Vercel) ne reçoit que sa référence et le déplace dans Supabase.
+ * Économise le temps d'exécution facturé (un envoi lent occupe sinon la fonction)
+ * et contourne la limite de 4,5 Mo de Vercel. En dessous (petites images), envoi classique.
  */
-export const DIRECT_UPLOAD_THRESHOLD = 3.5 * 1024 * 1024;
+export const DIRECT_UPLOAD_THRESHOLD = 512 * 1024;
 
 /** Envoie un fichier directement au stockage et renvoie sa référence. */
 export async function stageFile(file: File, onProgress?: (pct: number) => void) {
@@ -41,7 +43,7 @@ export async function stageFile(file: File, onProgress?: (pct: number) => void) 
     xhr.onerror = () => reject(new ApiError(0, "Connexion perdue pendant l'envoi du fichier"));
     xhr.send(file);
   });
-  return { path: sign.path, name: file.name, type: file.type };
+  return { path: sign.path, name: file.name, type: file.type, size: file.size };
 }
 
 /** Remplace les fichiers volumineux d'un formulaire par leur référence dans le stockage. */

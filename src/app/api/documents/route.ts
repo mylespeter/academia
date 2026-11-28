@@ -62,7 +62,7 @@ export const POST = route(async (req, { user }) => {
   if (visibility === "public" && user.role !== "admin") visibility = effectiveCourse ? "course" : "staff";
 
   const path = `documents/${effectiveCourse || user.id}/${Date.now()}-${safeFileName(file.name)}`;
-  await uploadFile(BUCKET_PRIVATE, path, await file.arrayBuffer(), file.type || "application/octet-stream");
+  await uploadFile(BUCKET_PRIVATE, path, file, file.type || "application/octet-stream");
   const [d] = await sql`
     insert into documents (title, description, file_path, file_name, mime_type, size_bytes, course_id, exam_id, visibility, owner_id)
     values (${(form.get("title") as string) || file.name}, ${(form.get("description") as string) || null}, ${path}, ${file.name},

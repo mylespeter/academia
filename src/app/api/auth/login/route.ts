@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { publicRoute, body, HttpError } from "@/lib/api";
 import { sql, getSetting, logActivity } from "@/lib/db";
-import { createSession, verifyPassword, hashPassword } from "@/lib/auth";
+import { createSession, verifyPassword } from "@/lib/auth";
 import { homeFor } from "@/lib/auth/jwt";
 
 export const POST = publicRoute(async (req) => {
@@ -21,7 +21,7 @@ export const POST = publicRoute(async (req) => {
     limit 1`;
 
   if (!u) {
-    await hashPassword(password); // temps de réponse constant
+    await verifyPassword(password, null); // temps de réponse constant (calcul sur une empreinte factice)
     throw new HttpError(401, "Identifiant ou mot de passe incorrect");
   }
   if (u.locked_until && new Date(u.locked_until) > new Date()) {

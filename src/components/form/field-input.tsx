@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { FileUp, Loader2, Paperclip } from "lucide-react";
+import { FileUp, Loader2 } from "lucide-react";
 import { Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
+import { FileChip } from "@/components/file-icon";
 
 export type FieldType = "short_text" | "long_text" | "single" | "multiple" | "dropdown" | "number" | "date" | "email" | "scale" | "file";
 export type FormField = {
@@ -124,11 +125,7 @@ export function FieldInput({ field, value, onChange, formId, disabled }: { field
               }}
             />
           </label>
-          {v && (
-            <span className="inline-flex items-center gap-1 text-sm text-success-600">
-              <Paperclip className="h-4 w-4" /> {v.name}
-            </span>
-          )}
+          {v && <FileChip name={v.name} href={(v as { url?: string }).url} className="w-fit min-w-[220px]" />}
         </div>
       );
     }

@@ -133,7 +133,7 @@ export function StudentSearch({ className }: { className?: string }) {
       </span>
 
       {show && (
-        <div className="absolute left-0 right-0 top-full z-[80] mt-1.5 min-w-[360px] overflow-hidden rounded-xl border border-line bg-surface">
+        <div className="fixed inset-x-3 top-[58px] z-[80] sm:absolute sm:inset-x-auto sm:left-0 sm:right-0 sm:top-full sm:mt-1.5 sm:min-w-[360px] overflow-hidden rounded-xl border border-line bg-surface">
           {hits.length ? (
             <ul className="max-h-[400px] overflow-y-auto p-1.5">
               {hits.map((h, i) => (

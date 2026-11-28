@@ -6,6 +6,8 @@ import { Modal } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Select, Switch } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
+import { api } from "@/lib/client";
+import type { GradeSheetOptions } from "@/lib/xlsx";
 import type { Sheet } from "./types";
 
 /** Export de la fiche de cotation : choix des évaluations à inclure / exclure. */
@@ -29,16 +31,12 @@ export function ExportModal({ open, onClose, sheet, studentIds }: { open: boolea
     if (!ids.length) return toast.warning("Sélectionnez au moins une évaluation");
     setBusy(true);
     try {
-      const res = await fetch("/api/grades/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ course_id: sheet.course.id, assessment_ids: ids, student_ids: studentIds, ...opts }),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Export impossible");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(await res.blob());
-      a.download = `fiche-cotation-${sheet.course.code}.xlsx`;
-      a.click();
+      // Fiche générée dans le navigateur à partir des données à jour du serveur (aucun calcul côté Vercel)
+      const fresh = await api<Sheet>(`/api/grades/sheet?course_id=${sheet.course.id}`);
+      const { loadExcelJS, buildGradeSheet, downloadWorkbook } = await import("@/lib/xlsx");
+      const X = await loadExcelJS();
+      const wb = buildGradeSheet(X, fresh as never, { assessment_ids: ids, student_ids: studentIds, ...opts } as GradeSheetOptions);
+      await downloadWorkbook(wb, `fiche-cotation-${sheet.course.code}-${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success("Fiche de cotation générée");
       onClose();
     } catch (e) {

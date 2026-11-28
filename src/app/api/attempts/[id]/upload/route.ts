@@ -15,7 +15,7 @@ export const POST = route(async (req, { params, user }) => {
   const [q] = await sql`select id, type from exam_questions where id = ${qid} and exam_id = ${a.exam_id}`;
   if (!q || q.type !== "file") throw bad("Question invalide");
   const path = `attempts/${params.id}/${qid}/${Date.now()}-${safeFileName(file.name)}`;
-  await uploadFile(BUCKET_PRIVATE, path, await file.arrayBuffer(), file.type || "application/octet-stream");
+  await uploadFile(BUCKET_PRIVATE, path, file, file.type || "application/octet-stream");
   const [old] = await sql`select file_path from exam_answers where attempt_id = ${params.id} and question_id = ${qid}`;
   await sql`
     insert into exam_answers (attempt_id, question_id, file_path, file_name, updated_at)

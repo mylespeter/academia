@@ -43,10 +43,10 @@ export function ImportModal({ open, onClose, sheet, onDone }: { open: boolean; o
   const upload = async (files: File[]) => {
     setBusy(true);
     try {
-      const fd = new FormData();
-      fd.append("file", files[0]);
-      fd.append("course_id", sheet.course.id);
-      const p = await api<Parsed>("/api/grades/import", { form: fd });
+      // Lecture du fichier dans le navigateur (aucun calcul sur le serveur)
+      const { readSheetFile } = await import("@/lib/xlsx");
+      const { headers, rows } = await readSheetFile(files[0], { headerHints: ["matricule", "nom", "noms", "interro", "td", "tp", "examen"] });
+      const p = { filename: files[0].name, headers, rows: rows.slice(0, 5000) } as Parsed;
       setParsed(p);
       // Détection de la colonne d'identification
       const mat = p.headers.find((h) => /matric|^mat|code/.test(normalize(h)));

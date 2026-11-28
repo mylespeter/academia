@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Maximize2, Minimize2, Minus, Square, X } from "lucide-react";
+import { Minimize2, Minus, Square, X } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,30 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
   const [minimized, setMinimized] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [editor, setEditor] = useState<Editor>(null);
-  const [fontSize, setFontSize] = useState(15);
+  // Taille du texte : 15 px sur ordinateur, 12 px sur téléphone ; mémorisée par appareil
+  const [fontSize, setFontSizeState] = useState(15);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 640px)");
+    const apply = () => {
+      setNarrow(mq.matches);
+      const saved = Number(localStorage.getItem(`academia:cmd:font:${mq.matches ? "m" : "d"}`));
+      setFontSizeState(saved >= 9 && saved <= 24 ? saved : mq.matches ? 12 : 15);
+    };
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+  const setFontSize = (fn: (s: number) => number) =>
+    setFontSizeState((s) => {
+      const v = fn(s);
+      try {
+        localStorage.setItem(`academia:cmd:font:${narrow ? "m" : "d"}`, String(v));
+      } catch {
+        /* ignore */
+      }
+      return v;
+    });
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const cancel = useRef(false);
@@ -359,20 +382,21 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
     );
 
   return (
-    <div className="space-y-3">
+    <div className="cmd-root space-y-3">
       <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-        <span className="mr-auto text-muted">
+        <span className="mr-auto hidden text-muted md:inline">
           Astuces : <kbd className="rounded border border-line px-1">Tab</kbd> complète les noms, <kbd className="rounded border border-line px-1">↑</kbd>{" "}
           <kbd className="rounded border border-line px-1">↓</kbd> l’historique, <kbd className="rounded border border-line px-1">Ctrl+C</kbd> interrompt.
         </span>
-        <button onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="rounded-md border border-line px-2 py-1 hover:bg-hover" title="Réduire le texte">
+        <button onClick={() => setFontSize((s) => Math.max(9, s - 1))} className="rounded-md border border-line px-2 py-1 hover:bg-hover" title="Réduire le texte">
           A−
         </button>
         <button onClick={() => setFontSize((s) => Math.min(24, s + 1))} className="rounded-md border border-line px-2 py-1 hover:bg-hover" title="Agrandir le texte">
           A+
         </button>
+        <span className="tabular text-faint">{fontSize} px</span>
         <button onClick={resetDisk} className="rounded-md border border-line px-2 py-1 text-muted hover:bg-hover hover:text-fg">
-          Réinitialiser le disque
+          Réinitialiser<span className="hidden sm:inline"> le disque</span>
         </button>
       </div>
 
@@ -383,9 +407,9 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
         )}
       >
         {/* Barre de titre façon Windows 10 */}
-        <div className="flex h-8 select-none items-center bg-white text-[12px] text-black dark:bg-[#1f1f1f] dark:text-white">
+        <div className="flex h-8 shrink-0 select-none items-center bg-white text-[12px] text-black dark:bg-[#1f1f1f] dark:text-white">
           <CmdIcon />
-          <span className="ml-2 truncate">{windowTitle}</span>
+          <span className="ml-2 min-w-0 truncate">{windowTitle}</span>
           <div className="ml-auto flex h-full">
             <button onClick={() => setMinimized((m) => !m)} className="grid h-full w-11 place-items-center hover:bg-black/10 dark:hover:bg-white/10" title="Réduire">
               <Minus className="h-3.5 w-3.5" />
@@ -403,13 +427,27 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
           <div
             ref={scrollRef}
             onClick={focus}
-            className={cn("cmd-scroll relative cursor-text overflow-y-auto px-1.5 py-1", maximized ? "flex-1" : "h-[540px]")}
-            style={{ background: bg, color: fg, ["--cmd-fg" as string]: fg, fontFamily: '"Cascadia Mono", Consolas, "Lucida Console", "Courier New", monospace', fontSize, lineHeight: 1.25 }}
+            className={cn(
+              "cmd-scroll relative cursor-text overflow-y-auto px-1.5 py-1",
+              // Téléphone : pas de retour à la ligne forcé (comme une vraie console), défilement horizontal
+              narrow && "overflow-x-auto",
+              maximized ? "min-h-0 flex-1" : "h-[min(540px,68vh)]"
+            )}
+            style={{
+              background: bg,
+              color: fg,
+              ["--cmd-fg" as string]: fg,
+              // Polices à chasse fixe présentes sur Windows, macOS, Android et Linux (pas de Courier, trop large)
+              fontFamily: '"Cascadia Mono", Consolas, "Lucida Console", ui-monospace, "SF Mono", Menlo, "Roboto Mono", "Droid Sans Mono", "DejaVu Sans Mono", "Noto Sans Mono", monospace',
+              fontSize,
+              lineHeight: 1.3,
+              letterSpacing: 0,
+            }}
           >
             {mode === "loading" ? (
               <span className="opacity-60">Démarrage…</span>
             ) : (
-              <pre className="m-0 whitespace-pre-wrap break-all" style={{ font: "inherit" }}>
+              <pre className={cn("m-0", narrow ? "w-max min-w-full whitespace-pre" : "whitespace-pre-wrap break-all")} style={{ font: "inherit", letterSpacing: "inherit" }}>
                 {screen.current}
                 {showInput && (
                   <>
@@ -446,10 +484,43 @@ export function CmdTerminal({ username, appKey = "cmd" }: { username: string; ap
           </div>
         )}
 
-        {maximized && (
-          <button onClick={() => setMaximized(false)} className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs text-white/80 hover:bg-white/20">
-            <Maximize2 className="h-3 w-3" /> Quitter le plein écran
-          </button>
+        {/* Touches absentes des claviers de téléphone */}
+        {narrow && !minimized && mode !== "loading" && (
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-t border-white/10 bg-[#1b1b1b] px-2 py-1.5">
+            {[
+              { label: "Tab", key: "Tab" },
+              { label: "↑", key: "ArrowUp" },
+              { label: "↓", key: "ArrowDown" },
+              { label: "Échap", key: "Escape" },
+              { label: "Ctrl+C", key: "c", ctrl: true },
+              { label: "cls", text: "cls" },
+              { label: "dir", text: "dir" },
+              { label: "cd ..", text: "cd .." },
+            ].map((b) => (
+              <button
+                key={b.label}
+                // Garder le clavier ouvert : on n'enlève pas le focus de la saisie
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  inputRef.current?.focus();
+                  if (b.text) {
+                    if (mode === "idle") runLine(b.text);
+                    return;
+                  }
+                  onKeyDown({
+                    key: b.key!,
+                    ctrlKey: !!b.ctrl,
+                    metaKey: false,
+                    shiftKey: false,
+                    preventDefault: () => {},
+                  } as unknown as React.KeyboardEvent<HTMLInputElement>);
+                }}
+                className="shrink-0 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-xs text-white/85 active:bg-white/20"
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
         )}
 
         {editor && <Notepad editor={editor} onClose={() => setEditor(null)} onSaved={() => persist()} />}
@@ -508,7 +579,7 @@ function Notepad({ editor, onClose, onSaved }: { editor: NonNullable<Editor>; on
       <div className="border-t border-[#e5e5e5] px-2 py-0.5 text-right text-[11px] text-[#555]">Windows (CRLF) · UTF-8</div>
       {ask && (
         <div className="absolute inset-0 grid place-items-center bg-black/20">
-          <div className="w-80 border border-[#a0a0a0] bg-white p-4 text-[13px]">
+          <div className="w-[min(20rem,calc(100%-24px))] border border-[#a0a0a0] bg-white p-4 text-[13px]">
             <p className="font-medium text-[#003399]">Bloc-notes</p>
             <p className="mt-2">Voulez-vous enregistrer les modifications de {editor.title.replace(" - Bloc-notes", "")} ?</p>
             <div className="mt-4 flex justify-end gap-2">

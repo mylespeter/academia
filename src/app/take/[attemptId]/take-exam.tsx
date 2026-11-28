@@ -32,6 +32,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AnswerView, QuestionAttachment, type AttemptPayload, type AttemptQuestion } from "@/components/exam/answer-view";
 import { api, ApiError, navStart } from "@/lib/client";
 import { cn, fileSize, fmtDateTime, fmtScore } from "@/lib/utils";
+import { FileChip } from "@/components/file-icon";
 
 type Settings = {
   block_copy?: boolean;
@@ -129,6 +130,8 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
    * Les infractions et le dépôt de la copie suivent le même principe.
    */
   const inFlight = useRef(false);
+  /** Moment de la plus ancienne réponse pas encore envoyée (0 = rien en attente). */
+  const firstPendingAt = useRef(0);
   const localKey = `attempt:${attemptId}`;
   const submitKey = `attempt:${attemptId}:submit`;
   const eventQueue = useRef<{ type: string; detail?: unknown }[]>([]);
@@ -168,6 +171,7 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
       setSaveState("saved");
       setOnline(true);
       forgetLocal(entries);
+      firstPendingAt.current = Object.keys(pending.current).length ? Date.now() : 0;
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -209,8 +213,11 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
     } catch {
       /* ignore */
     }
+    // Regroupement des envois : 2,5 s après la dernière modification (6 s au plus, voir l'intervalle).
+    // La réponse est déjà sauvegardée sur l'appareil : aucun risque de perte.
+    if (!firstPendingAt.current) firstPendingAt.current = Date.now();
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 700);
+    timer.current = setTimeout(flush, 2500);
   };
 
   useEffect(() => {
@@ -219,9 +226,12 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
     const t = setInterval(() => {
       setNow(Date.now());
       tick++;
-      // Hors ligne : nouvel essai toutes les 5 s (sinon chaque seconde)
-      if (Object.keys(pending.current).length && (online || tick % 5 === 0)) flush();
-      if (eventQueue.current.length && (online || tick % 5 === 0)) flushEvents();
+      // Saisie continue : envoi au plus tard 6 s après la première modification non envoyée.
+      // Hors ligne : nouvel essai toutes les 10 s.
+      const waiting = Object.keys(pending.current).length > 0;
+      const overdue = firstPendingAt.current > 0 && Date.now() - firstPendingAt.current > 6000;
+      if (waiting && (online ? overdue : tick % 10 === 0)) flush();
+      if (eventQueue.current.length && (online || tick % 10 === 0)) flushEvents();
     }, 1000);
     return () => clearInterval(t);
   }, [inProgress, started, flush, flushEvents, online]);
@@ -1121,9 +1131,7 @@ function AnswerInput({
           />
         </label>
         {fileName && (
-          <span className="inline-flex items-center gap-1.5 text-sm text-success-600">
-            <Paperclip className="h-4 w-4" /> {fileName}
-          </span>
+          <FileChip name={fileName} className="w-fit min-w-[220px]" trailing={<Check className="h-4 w-4 shrink-0 text-success-600" />} />
         )}
       </div>
     );
@@ -1144,15 +1152,15 @@ function AttachmentList({ items, compact }: { items: AttemptPayload["attachments
     <ul className="space-y-1.5">
       {items.map((d) => (
         <li key={d.id}>
-          <a
+          <FileChip
+            name={d.file_name}
+            mime={d.mime_type}
+            title={d.title}
+            sizeBytes={d.size_bytes}
             href={`/api/documents/${d.id}/download?inline=1`}
-            target="_blank"
-            rel="noreferrer"
-            className={cn("flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover", compact && "px-2 py-1.5 text-xs")}
-          >
-            <Download className="h-4 w-4 shrink-0 text-accent" />
-            <span className="truncate">{d.title}</span>
-          </a>
+            compact={compact}
+            trailing={<Download className="h-3.5 w-3.5 shrink-0 text-faint" />}
+          />
         </li>
       ))}
     </ul>

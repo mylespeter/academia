@@ -153,7 +153,7 @@ export function Popover({
     const a = anchor.current?.getBoundingClientRect();
     const p = panel.current?.getBoundingClientRect();
     if (!a) return;
-    const pw = p?.width ?? width ?? 220;
+    const pw = Math.min(p?.width ?? width ?? 220, window.innerWidth - 16);
     const ph = p?.height ?? 200;
     let left = align === "end" ? a.right - pw : a.left;
     left = Math.max(8, Math.min(left, window.innerWidth - pw - 8));
@@ -203,7 +203,7 @@ export function Popover({
           <div
             ref={panel}
             className={cn("fixed z-[90] animate-[var(--animate-in)] rounded-xl border border-line bg-surface p-1", className)}
-            style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}
+            style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: width ? `min(${width}px, calc(100vw - 16px))` : undefined, maxWidth: "calc(100vw - 16px)" }}
           >
             {typeof children === "function" ? children(close) : children}
           </div>,

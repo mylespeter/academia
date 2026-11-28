@@ -2,16 +2,17 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Loader2, RotateCcw, Square, Upload, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Download, Loader2, RotateCcw, Square, Upload, XCircle } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table/data-table";
 import { PageHeader, Card, CardHeader } from "@/components/ui/layout";
 import { Button } from "@/components/ui/button";
 import { Field, FileDrop, Input, Select, Switch } from "@/components/ui/form";
 import { Badge, Progress } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/toast";
-import { api, download, DIRECT_UPLOAD_THRESHOLD } from "@/lib/client";
+import { api } from "@/lib/client";
 import { normalize, cn } from "@/lib/utils";
 import { useCourses } from "@/hooks/use-data";
+import { FileIcon } from "@/components/file-icon";
 
 type Parsed = {
   filename: string;
@@ -96,12 +97,16 @@ export default function ImportUsersPage() {
     setUploading(true);
     setUploadPct(0);
     try {
-      const fd = new FormData();
-      fd.append("file", files[0]);
-      if (files[0].size <= DIRECT_UPLOAD_THRESHOLD) setUploadPct(100); // petit fichier : envoi quasi instantané
-      // Gros fichiers : envoi direct au stockage (progression réelle), puis analyse côté serveur
-      const p = await api<Parsed>("/api/users/import", { form: fd, invalidate: false, onUploadProgress: setUploadPct });
+      // 1. Lecture du fichier dans le navigateur (aucun calcul Excel sur le serveur)
+      const { readSheetFile } = await import("@/lib/xlsx");
+      const { headers, rows: raw } = await readSheetFile(files[0], { headerHints: ["nom", "matricule", "email", "prenom"] });
       setUploadPct(100);
+      // 2. Le serveur associe les colonnes et signale les comptes existants
+      const info = await api<Omit<Parsed, "rows">>("/api/users/import", { body: { filename: files[0].name, headers }, invalidate: false });
+      const p: Parsed = {
+        ...info,
+        rows: raw.slice(0, 5000).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null ? null : String(v)]))),
+      } as Parsed;
       setParsed(p);
       setMapping(p.mapping);
       setResults(null);
@@ -273,7 +278,10 @@ export default function ImportUsersPage() {
                 Retour
               </Button>
             </Link>
-            <Button size="sm" icon={<Download className="h-4 w-4" />} onClick={() => download("/api/users/template", "modele-import-comptes.xlsx")}>
+            <Button size="sm" icon={<Download className="h-4 w-4" />} onClick={async () => {
+                const { downloadUserTemplate } = await import("@/lib/xlsx");
+                await downloadUserTemplate();
+              }}>
               Modèle Excel
             </Button>
           </>
@@ -298,7 +306,7 @@ export default function ImportUsersPage() {
           <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
             <Card>
               <CardHeader
-                icon={<FileSpreadsheet />}
+                icon={<FileIcon name={parsed.filename} variant="inline" size={18} />}
                 title={parsed.filename}
                 description={`${parsed.rows.length} lignes · ${parsed.headers.length} colonnes`}
                 action={

@@ -70,7 +70,7 @@ export default function AppsAdminPage() {
                       Activée pour {on.length} / {data.promotions.length} promotion(s) · {students} étudiant(s)
                     </p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={() => set(app.key, data.promotions.map((p) => p.promotion), true)}>
                       Tout activer
                     </Button>

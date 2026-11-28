@@ -134,19 +134,8 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
     };
   }, [client, user.id, user.name, user.role]);
 
-  // Battement de cœur → last_seen_at (colonne « en ligne » même sans Supabase Realtime)
-  useEffect(() => {
-    const beat = () => {
-      if (document.visibilityState === "visible") fetch("/api/presence", { method: "POST" }).catch(() => {});
-    };
-    beat();
-    const t = setInterval(beat, 60_000);
-    document.addEventListener("visibilitychange", beat);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", beat);
-    };
-  }, []);
+  // Plus de battement de cœur : « vu à » est mis à jour par le serveur à chaque appel API
+  // (voir getCurrentUser), et la présence en direct passe par Supabase Realtime.
 
   const connected = sseUp || sbUp;
   const value = useMemo<Ctx>(
@@ -183,9 +172,12 @@ export function useRealtime(scopes: string[] | undefined, fn: Listener) {
   }, [key, subscribe]);
 }
 
-/** Un utilisateur est "en ligne" si présent sur le canal, ou vu il y a moins de 2 minutes. */
+/**
+ * Un utilisateur est « en ligne » s'il est présent sur le canal Supabase,
+ * ou s'il a fait une action il y a moins de 5 minutes (« vu à » mis à jour toutes les 2 min au plus).
+ */
 export function useIsOnline() {
   const { online } = useRealtimeCtx();
   return (id: string, lastSeen?: string | null) =>
-    online.has(id) || (lastSeen ? Date.now() - new Date(lastSeen).getTime() < 120_000 : false);
+    online.has(id) || (lastSeen ? Date.now() - new Date(lastSeen).getTime() < 300_000 : false);
 }

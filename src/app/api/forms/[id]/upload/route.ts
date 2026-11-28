@@ -12,7 +12,7 @@ export const POST = route(async (req, { params, user }) => {
   if (!(file instanceof File)) throw bad("Aucun fichier");
   if (file.size > 20 * 1024 * 1024) throw bad("Fichier trop volumineux (max. 20 Mo)");
   const path = `forms/${params.id}/${user.id}/${Date.now()}-${safeFileName(file.name)}`;
-  await uploadFile(BUCKET_PRIVATE, path, await file.arrayBuffer(), file.type || "application/octet-stream");
+  await uploadFile(BUCKET_PRIVATE, path, file, file.type || "application/octet-stream");
   return { path, name: file.name, size: file.size };
 });
 

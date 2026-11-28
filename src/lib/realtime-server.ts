@@ -35,12 +35,42 @@ export const REALTIME_TOPIC = "academia";
 const g = globalThis as unknown as { __academiaBus?: EventEmitter };
 export const localBus = g.__academiaBus ?? (g.__academiaBus = new EventEmitter().setMaxListeners(0));
 
+/** Diffusion via la base (Supabase « Broadcast from Database ») : null = pas encore testé. */
+let dbBroadcast: boolean | null = null;
+
+/**
+ * Signal temps réel (invalidation) envoyé aux navigateurs.
+ * 1. Par la base : `select realtime.send(...)` — exécuté DANS Supabase, sans appel HTTP depuis Vercel
+ *    (plus rapide, donc moins de temps d'exécution facturé).
+ * 2. Repli : API REST de Supabase Realtime (si la fonction n'existe pas sur le projet).
+ */
 export async function emit(signal: RealtimeSignal) {
   const payload = { ...signal, at: Date.now(), sid: crypto.randomUUID() };
   localBus.emit("change", payload);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return;
+
+  if (dbBroadcast !== false) {
+    try {
+      // Import tardif : évite une dépendance circulaire avec lib/db
+      const { sql } = await import("./db");
+      await sql`select realtime.send(${sql.json(payload as never)}, 'change', ${REALTIME_TOPIC}, false)`;
+      dbBroadcast = true;
+      return;
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      // Fonction ou schéma absent / droits insuffisants : on bascule définitivement sur l'API REST
+      if (code === "42883" || code === "3F000" || code === "42501") {
+        dbBroadcast = false;
+        console.warn("[realtime] realtime.send indisponible, repli sur l'API REST");
+      } else {
+        console.warn("[realtime] diffusion via la base échouée :", (e as Error).message);
+      }
+    }
+  }
+
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return;
+  if (!key) return;
   try {
     const res = await fetch(`${url}/realtime/v1/api/broadcast`, {
       method: "POST",

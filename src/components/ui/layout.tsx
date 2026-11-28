@@ -31,15 +31,16 @@ export function CardHeader({
   border?: boolean;
 }) {
   return (
-    <div className={cn("flex items-center justify-between gap-3 px-5 py-4", border && "border-b border-line", className)}>
-      <div className="flex min-w-0 items-center gap-3">
+    // Mobile : l'action passe à la ligne au lieu d'élargir la carte
+    <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-3 px-4 py-4 sm:px-5", border && "border-b border-line", className)}>
+      <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
         {icon && <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line bg-subtle text-muted [&>svg]:h-4 [&>svg]:w-4">{icon}</span>}
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-semibold">{title}</h3>
           {description && <p className="truncate text-xs text-muted">{description}</p>}
         </div>
       </div>
-      {action}
+      {action && <div className="no-scrollbar max-w-full overflow-x-auto">{action}</div>}
     </div>
   );
 }
@@ -58,16 +59,16 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <div className="mb-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
+    <div className="mb-5 sm:mb-6">
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
+        <div className="min-w-0 max-w-full">
+          <h1 className="flex flex-wrap items-center gap-2.5 text-xl font-semibold tracking-tight sm:text-2xl">
             {title}
             {count !== undefined && <span className="rounded-md bg-hover px-1.5 py-0.5 text-xs font-medium text-muted tabular">{count}</span>}
           </h1>
           {description && <div className="mt-1 text-sm text-muted">{description}</div>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full flex-wrap items-center gap-2 [&>*]:max-w-full">{actions}</div>}
       </div>
       {children}
     </div>
@@ -100,7 +101,14 @@ export function Kpis({ items, className, loading }: { items: KpiItem[]; classNam
   return (
     <div className={cn("grid grid-cols-2 border-y border-line sm:flex sm:flex-wrap", className)}>
       {items.map((k, i) => (
-        <div key={i} className={cn("min-w-[150px] flex-1 px-5 py-4 sm:border-l sm:border-line sm:first:border-l-0 sm:first:pl-0", i % 2 === 1 && "border-l border-line sm:border-l")}>
+        <div
+          key={i}
+          className={cn(
+            "min-w-0 flex-1 px-4 py-3.5 sm:min-w-[150px] sm:border-l sm:border-line sm:px-5 sm:py-4 sm:first:border-l-0 sm:first:pl-0",
+            i % 2 === 1 && "border-l border-line sm:border-l",
+            i >= 2 && "border-t border-line sm:border-t-0"
+          )}
+        >
           <div className="flex items-center gap-1.5 text-[13px] text-muted">
             {k.icon && <span className="text-faint [&>svg]:h-3.5 [&>svg]:w-3.5">{k.icon}</span>}
             {k.label}
@@ -111,7 +119,7 @@ export function Kpis({ items, className, loading }: { items: KpiItem[]; classNam
             )}
           </div>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className={cn("flex h-8 items-center text-2xl font-semibold tracking-tight tabular", TONE[k.tone ?? "default"])}>
+            <span className={cn("flex h-8 items-center truncate text-xl font-semibold sm:text-2xl tracking-tight tabular", TONE[k.tone ?? "default"])}>
               {loading ? <Spinner size="md" /> : k.value}
             </span>
             {!loading && k.delta !== undefined && k.delta !== null && (
@@ -170,7 +178,7 @@ export function KpiGrid({ items, className, loading }: { items: TrendKpi[]; clas
       )}
     >
       {items.map((k, i) => (
-        <div key={i} className="flex items-center gap-4 bg-surface p-5">
+        <div key={i} className="flex min-w-0 items-center gap-4 bg-surface p-4 sm:p-5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2 text-[13px] text-muted">
               <span className="truncate">{k.label}</span>
@@ -183,7 +191,7 @@ export function KpiGrid({ items, className, loading }: { items: TrendKpi[]; clas
                 </span>
               ) : (
                 <>
-                  <span className="text-3xl font-semibold tracking-tight tabular">{k.value}</span>
+                  <span className="text-2xl font-semibold tracking-tight tabular sm:text-3xl">{k.value}</span>
                   {k.unit && <span className="text-sm text-muted">{k.unit}</span>}
                   {k.delta !== undefined && k.delta !== null && <DeltaPill delta={k.delta} />}
                 </>

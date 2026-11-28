@@ -77,11 +77,62 @@ async function runSchema() {
   console.log(`[db] schéma v${SCHEMA_VERSION} prêt`);
 }
 
+/* ───────────── Mots de passe : calculés DANS Postgres (pgcrypto), pas sur Vercel ─────────────
+ * bcrypt est volontairement lent (≈ 100–250 ms de CPU par calcul). Sur Vercel (plan Hobby,
+ * 4 h de CPU actif / mois), chaque connexion en consommait. Avec pgcrypto, le calcul se fait
+ * dans Supabase : pour Vercel ce n'est qu'une attente réseau, non facturée en CPU.
+ * Repli automatique sur bcryptjs si pgcrypto n'est pas installé.
+ */
+const BF_COST = 10;
+/** Empreinte factice (temps de réponse constant quand l'identifiant n'existe pas). */
+const DUMMY_HASH = "$2a$10$CwTycUXWue0Thq9StjUM0uJ8DPLKVbmh2rOr/fBA7iwNQUj3vd4lm";
+let cryptSchema: string | null | undefined;
+
+async function pgcrypto(): Promise<string | null> {
+  if (cryptSchema !== undefined) return cryptSchema;
+  try {
+    const r = await sql`
+      select n.nspname as schema from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+      where e.extname = 'pgcrypto'`;
+    cryptSchema = (r[0]?.schema as string | undefined) ?? null;
+  } catch {
+    cryptSchema = null;
+  }
+  if (!cryptSchema) console.warn("[auth] pgcrypto absent : hachage des mots de passe sur le serveur (bcryptjs)");
+  return cryptSchema;
+}
+
+/** Hache un mot de passe (bcrypt, coût 10). */
+export async function hashPasswordDb(pw: string): Promise<string> {
+  const schema = await pgcrypto();
+  if (schema) {
+    const [r] = await sql`select ${sql(schema)}.crypt(${pw}, ${sql(schema)}.gen_salt('bf', ${BF_COST}::int)) as h`;
+    return r.h as string;
+  }
+  return bcrypt.hash(pw, BF_COST);
+}
+
+/** Vérifie un mot de passe. Compatible avec les empreintes déjà créées par bcryptjs ($2a$ / $2b$ / $2y$). */
+export async function verifyPasswordDb(pw: string, hash: string | null | undefined): Promise<boolean> {
+  const h = hash && /^\$2[abxy]\$\d\d\$/.test(hash) ? hash : DUMMY_HASH;
+  const schema = await pgcrypto();
+  let ok: boolean;
+  if (schema) {
+    // pgcrypto ne connaît que le préfixe $2a$ : même algorithme, on normalise
+    const normalized = "$2a$" + h.slice(4);
+    const [r] = await sql`select ${sql(schema)}.crypt(${pw}, ${normalized}) = ${normalized} as ok`;
+    ok = Boolean(r?.ok);
+  } else {
+    ok = await bcrypt.compare(pw, h);
+  }
+  return ok && h !== DUMMY_HASH;
+}
+
 async function seedAdmin() {
   const exists = await sql`
     select 1 from users where lower(email) = lower(${SEED_ADMIN.email}) or lower(username) = lower(${SEED_ADMIN.username}) limit 1`;
   if (exists.length) return;
-  const hash = await bcrypt.hash(SEED_ADMIN.password, 11);
+  const hash = await hashPasswordDb(SEED_ADMIN.password);
   await sql`
     insert into users (username, matricule, email, password_hash, first_name, last_name, role, title)
     values (${SEED_ADMIN.username}, ${SEED_ADMIN.matricule}, ${SEED_ADMIN.email}, ${hash},

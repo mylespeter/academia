@@ -138,5 +138,16 @@ export async function courseSheet(courseId: string, opts: { publishedOnly?: bool
     : [];
   const teachers = await sql`
     select u.first_name || ' ' || u.last_name as name, u.title from course_teachers t join users u on u.id = t.user_id where t.course_id = ${courseId}`;
-  return { course, assessments: [...assessments, ...exams], students, grades: [...grades, ...examGrades], teachers, scale: await gradeScale() };
+  const school = await getSetting<{ name?: string; academic_year?: string; pass_mark?: number; grade_scale?: number }>("school");
+  const scale = Number(school.grade_scale) > 0 ? Number(school.grade_scale) : 10;
+  return {
+    course,
+    assessments: [...assessments, ...exams],
+    students,
+    grades: [...grades, ...examGrades],
+    teachers,
+    scale,
+    // En-tête de la fiche officielle (générée dans le navigateur)
+    school: { name: school.name ?? null, academic_year: school.academic_year ?? null, pass_mark: school.pass_mark ?? 50 },
+  };
 }

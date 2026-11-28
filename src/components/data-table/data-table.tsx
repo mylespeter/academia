@@ -249,19 +249,14 @@ export function DataTable<T>(props: DataTableProps<T>) {
       return;
     }
     try {
-      const res = await fetch("/api/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: `${exportName}-${stamp}`, sheet: exportName, headers, rows: body }),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Export impossible");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(await res.blob());
-      a.download = `${exportName}-${stamp}.xlsx`;
-      a.click();
+      // Génération dans le navigateur (aucun calcul sur le serveur)
+      const { loadExcelJS, buildTable, downloadWorkbook } = await import("@/lib/xlsx");
+      const X = await loadExcelJS();
+      const wb = buildTable(X, { sheet: exportName, headers, rows: body as (string | number | null)[][] });
+      await downloadWorkbook(wb, `${exportName}-${stamp}.xlsx`);
       toast.success("Export Excel généré", `${body.length} ligne(s)`);
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error((e as Error).message || "Export impossible");
     }
   };
 
@@ -480,7 +475,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   <div
                     key={k}
                     onClick={() => onRowClick?.(r)}
-                    className={cn("card relative p-4 transition hover:border-brand-300", onRowClick && "cursor-pointer", selected.has(k) && "border-brand-400 ring-2 ring-brand-500/15")}
+                    className={cn("card relative min-w-0 overflow-hidden p-4 transition hover:border-brand-300", onRowClick && "cursor-pointer", selected.has(k) && "border-brand-400 ring-2 ring-brand-500/15")}
                   >
                     {selectable && (
                       <div className="absolute right-3 top-3">
@@ -492,14 +487,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     ) : (
                       <dl className="space-y-1.5 pr-6">
                         {visible.slice(0, 5).map((c, j) => (
-                          <div key={c.id} className={cn("flex gap-2 text-sm", j === 0 && "font-medium")}>
-                            {j > 0 && <dt className="w-28 shrink-0 text-xs text-muted">{c.header}</dt>}
-                            <dd className="min-w-0 flex-1 truncate">{c.cell ? c.cell(r, i) : fmtExport(c.accessor?.(r)) || "—"}</dd>
+                          <div key={c.id} className={cn("flex min-w-0 items-baseline gap-2 text-sm", j === 0 && "mb-2 font-medium")}>
+                            {j > 0 && <dt className="w-24 shrink-0 truncate text-xs text-muted sm:w-28">{c.header}</dt>}
+                            <dd className="min-w-0 flex-1 truncate [&>*]:min-w-0" title={cellTitle(c, r)}>
+                              {c.cell ? c.cell(r, i) : fmtExport(c.accessor?.(r)) || "—"}
+                            </dd>
                           </div>
                         ))}
                       </dl>
                     )}
-                    {rowActions && <div className="mt-3 flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>{rowActions(r)}</div>}
+                    {rowActions && <div className="mt-3 flex flex-wrap justify-end gap-1" onClick={(e) => e.stopPropagation()}>{rowActions(r)}</div>}
                   </div>
                 );
               })}

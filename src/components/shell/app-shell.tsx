@@ -94,7 +94,8 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
             {school.year && <div className="text-[11px] leading-tight text-muted">{school.year}</div>}
           </div>
         </Link>
-        <button onClick={() => setPalette(true)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-surface text-muted hover:text-fg" title="Nouvelle action">
+        {/* Masqué sur mobile : la croix de fermeture du menu occupe cette place */}
+        <button onClick={() => setPalette(true)} className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-surface text-muted hover:text-fg lg:grid" title="Nouvelle action">
           <PenSquare className="h-4 w-4" />
         </button>
       </div>
@@ -105,7 +106,9 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
           className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-muted hover:text-fg"
         >
           <Command className="h-4 w-4 shrink-0" /> <span className="truncate">Actions rapides</span>
-          <Kbd className="ml-auto">⌘K</Kbd>
+          <span className="ml-auto hidden lg:inline-flex">
+            <Kbd>⌘K</Kbd>
+          </span>
         </button>
         <button onClick={() => setPalette(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-surface text-muted hover:text-fg">
           <Search className="h-4 w-4" />
@@ -125,6 +128,8 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
                   <li key={i.href}>
                     <Link
                       href={i.href}
+                      // Pas de préchargement automatique de toutes les pages (économise des appels serveur)
+                      prefetch={false}
                       className={cn(
                         "group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition",
                         active ? "bg-surface font-medium text-fg  ring-1 ring-line" : "text-muted hover:bg-hover hover:text-fg"
@@ -178,8 +183,8 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
         {mobile && (
           <div className="fixed inset-0 z-[60] lg:hidden">
             <div className="absolute inset-0 bg-slate-950/40" onClick={() => setMobile(false)} />
-            <aside className="absolute inset-y-0 left-0 w-[280px] animate-[var(--animate-in)] bg-bg">
-              <button className="absolute right-3 top-5 z-10 rounded-lg p-1 text-muted" onClick={() => setMobile(false)}>
+            <aside className="absolute inset-y-0 left-0 w-[min(300px,86vw)] animate-[var(--animate-in)] bg-bg">
+              <button className="absolute right-3 top-5 z-10 grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface text-muted" onClick={() => setMobile(false)} title="Fermer le menu">
                 <X className="h-5 w-5" />
               </button>
               {sidebar}

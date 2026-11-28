@@ -29,9 +29,7 @@ export default function StudentDocuments() {
       accessor: (d) => d.title,
       cell: (d) => (
         <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent-soft text-accent">
-            <FileIcon mime={d.mime_type} className="h-4 w-4" />
-          </span>
+          <FileIcon name={d.file_name} mime={d.mime_type} size={38} />
           <div className="min-w-0">
             <div className="truncate font-medium">{d.title}</div>
             <div className="truncate text-xs text-muted">{d.description || d.file_name}</div>

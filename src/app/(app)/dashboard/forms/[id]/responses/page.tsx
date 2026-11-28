@@ -10,8 +10,8 @@ import { Progress, PageLoader } from "@/components/ui/feedback";
 import { DataTable, type Column } from "@/components/data-table/data-table";
 import type { FormField } from "@/components/form/field-input";
 import { useQuery } from "@/hooks/use-query";
-import { download } from "@/lib/client";
 import { fmtDateTime, fmtScore } from "@/lib/utils";
+import { FileIcon } from "@/components/file-icon";
 
 type Resp = { id: string; answers: Record<string, unknown>; submitted_at: string; full_name: string | null; matricule: string | null; email: string | null; promotion: string | null };
 type Report = { form: { id: string; title: string; is_anonymous: boolean }; fields: FormField[]; responses: Resp[] };
@@ -47,8 +47,9 @@ export default function FormReport({ params }: { params: Promise<{ id: string }>
           const v = r.answers[f.id] as { url?: string; name?: string } | undefined;
           if (f.type === "file" && v?.url)
             return (
-              <a href={v.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                {v.name}
+              <a href={v.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1.5 text-accent hover:underline">
+                <FileIcon name={v.name} variant="inline" size={18} />
+                <span className="truncate">{v.name}</span>
               </a>
             );
           const s = display(f, r.answers[f.id]);
@@ -74,7 +75,13 @@ export default function FormReport({ params }: { params: Promise<{ id: string }>
                 Modifier
               </Button>
             </Link>
-            <Button size="sm" variant="primary" icon={<Download className="h-4 w-4" />} onClick={() => download(`/api/forms/${id}/responses?format=xlsx`, "reponses.xlsx")}>
+            <Button size="sm" variant="primary" icon={<Download className="h-4 w-4" />} onClick={async () => {
+              // Fichier généré dans le navigateur à partir des réponses déjà chargées
+              const { loadExcelJS, buildFormResponses, downloadWorkbook } = await import("@/lib/xlsx");
+              const X = await loadExcelJS();
+              const wb = buildFormResponses(X, { fields: data.fields as never, responses: data.responses as never });
+              await downloadWorkbook(wb, `reponses-${data.form.title.slice(0, 40)}.xlsx`);
+            }}>
               Exporter Excel
             </Button>
           </>

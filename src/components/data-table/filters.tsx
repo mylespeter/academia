@@ -43,7 +43,7 @@ function RuleEditor<T>({
   const noValue = ["empty", "not_empty", "is_true", "is_false"].includes(rule.op);
 
   return (
-    <div className="w-[280px] p-2">
+    <div className="w-[min(280px,calc(100vw-32px))] p-2">
       <div className="mb-2 flex flex-wrap gap-1">
         {OPS[type].map((o) => (
           <button

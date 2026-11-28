@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export interface TabItem<T extends string> {
@@ -32,6 +32,17 @@ export function Tabs<T extends string>({
   variant?: "underline" | "segmented" | "pills" | "vertical";
   className?: string;
 }) {
+  // Mobile : la rangée d'onglets défile ; l'onglet actif est toujours ramené dans la zone visible
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = wrap.current;
+    const el = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!el || !box || box.scrollWidth <= box.clientWidth) return;
+    const left = el.offsetLeft - box.offsetLeft;
+    if (left < box.scrollLeft || left + el.offsetWidth > box.scrollLeft + box.clientWidth)
+      box.scrollTo({ left: Math.max(0, left - 16), behavior: "smooth" });
+  }, [value]);
+
   const count = (i: TabItem<T>, active: boolean) =>
     i.count !== undefined && (
       <span className={cn("rounded-full px-1.5 text-[11px] tabular", active ? "bg-accent-soft text-accent" : "bg-hover text-muted")}>{i.count}</span>
@@ -68,10 +79,12 @@ export function Tabs<T extends string>({
 
   if (variant === "segmented")
     return (
-      <div className={cn("inline-flex max-w-full overflow-x-auto no-scrollbar rounded-xl border border-line bg-subtle p-1", className)}>
+      <div ref={wrap} role="tablist" className={cn("inline-flex max-w-full overflow-x-auto no-scrollbar rounded-xl border border-line bg-subtle p-1", className)}>
         {items.map((i) => (
           <button
             key={i.value}
+            role="tab"
+            aria-selected={value === i.value}
             disabled={i.disabled}
             onClick={() => onChange(i.value)}
             className={cn(
@@ -109,16 +122,18 @@ export function Tabs<T extends string>({
     );
 
   return (
-    <div className={cn("flex gap-1 overflow-x-auto no-scrollbar border-b border-line", className)}>
+    <div ref={wrap} role="tablist" className={cn("flex max-w-full gap-1 overflow-x-auto no-scrollbar border-b border-line", className)}>
       {items.map((i) => {
         const active = value === i.value;
         return (
           <button
             key={i.value}
+            role="tab"
+            aria-selected={active}
             disabled={i.disabled}
             onClick={() => onChange(i.value)}
             className={cn(
-              "-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] font-medium transition disabled:opacity-40",
+              "-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-[13px] font-medium transition disabled:opacity-40 sm:px-3",
               active ? "border-brand-600 text-fg" : "border-transparent text-muted hover:text-fg"
             )}
           >

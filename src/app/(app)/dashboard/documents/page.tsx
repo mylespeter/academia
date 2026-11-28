@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/feedback";
 import { useConfirm } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
-import { FileIcon, UploadModal, type Doc } from "@/components/documents-panel";
+import { UploadModal, type Doc } from "@/components/documents-panel";
+import { FileIcon, fileKind } from "@/components/file-icon";
 import { useQuery } from "@/hooks/use-query";
 import { useCourses } from "@/hooks/use-data";
 import { useUser } from "@/components/shell/app-shell";
@@ -42,9 +43,7 @@ function DocumentsPage() {
       accessor: (d) => d.title,
       cell: (d) => (
         <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent-soft text-accent">
-            <FileIcon mime={d.mime_type} className="h-4 w-4" />
-          </span>
+          <FileIcon name={d.file_name} mime={d.mime_type} size={38} />
           <div className="min-w-0">
             <div className="truncate font-medium">{d.title}</div>
             <div className="truncate text-xs text-muted">{d.description || d.file_name}</div>
@@ -65,7 +64,7 @@ function DocumentsPage() {
       ),
     },
     { id: "owner", header: "Ajouté par", accessor: (d) => d.owner_name, filter: "select" },
-    { id: "type", header: "Type", accessor: (d) => d.mime_type?.split("/")[1]?.split(".").pop() ?? "—", filter: "select", hidden: true },
+    { id: "type", header: "Type", accessor: (d) => fileKind(d.file_name, d.mime_type).label, filter: "select" },
     { id: "size", header: "Taille", accessor: (d) => d.size_bytes, filter: "number", align: "right", cell: (d) => fileSize(d.size_bytes) },
     { id: "date", header: "Date", accessor: (d) => d.created_at, filter: "date", cell: (d) => fmtDate(d.created_at) },
   ];

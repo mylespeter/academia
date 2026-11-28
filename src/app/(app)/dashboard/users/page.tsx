@@ -37,7 +37,7 @@ import { useToast } from "@/components/ui/toast";
 import { useQuery } from "@/hooks/use-query";
 import { useCourses, type UserRow } from "@/hooks/use-data";
 import { useIsOnline } from "@/components/realtime-provider";
-import { api, download } from "@/lib/client";
+import { api } from "@/lib/client";
 import { fmtDate, relTime, ROLE_LABEL } from "@/lib/utils";
 import { UserDrawer } from "./user-drawer";
 
@@ -251,7 +251,11 @@ function UsersPage() {
                   Importer depuis Excel
                 </MenuItem>
                 <MenuSeparator />
-                <MenuItem icon={<Download />} onClick={() => (download("/api/users/template", "modele.xlsx"), close())}>
+                <MenuItem icon={<Download />} onClick={async () => {
+                  close();
+                  const { downloadUserTemplate } = await import("@/lib/xlsx");
+                  await downloadUserTemplate();
+                }}>
                   Télécharger le modèle
                 </MenuItem>
               </>

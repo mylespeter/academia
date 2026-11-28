@@ -58,6 +58,10 @@ export default function CalendarPage() {
   const confirm = useConfirm();
   const [cursor, setCursor] = useState(() => startOfDay(new Date()));
   const [view, setView] = useState<"week" | "month" | "day">("week");
+  // Téléphone : vue « jour » par défaut (7 colonnes illisibles sur un petit écran)
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 640px)").matches) setView("day");
+  }, []);
   const [filter, setFilter] = useState<"all" | "class" | "exam" | "deadline">("all");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Ev | null>(null);
@@ -489,7 +493,7 @@ function EventDetail({ ev, onEdit, onDelete }: { ev: Ev; onEdit: () => void; onD
           <p className="whitespace-pre-wrap text-sm text-muted">{ev.description}</p>
         </div>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {ev.link && (
           <Link href={ev.link}>
             <Button size="sm" variant="primary" icon={<ExternalLink className="h-4 w-4" />}>
@@ -645,7 +649,7 @@ function EventModal({ open, ev, start, onClose, onSaved }: { open: boolean; ev?:
           <Input type="number" min={0} value={f.reminder_minutes} onChange={(e) => setF({ ...f, reminder_minutes: e.target.value })} />
         </Field>
         <Field label="Couleur">
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1">
             {["", "#2563eb", "#7c3aed", "#059669", "#ea580c", "#db2777", "#0b2a5b"].map((c) => (
               <button key={c || "auto"} onClick={() => setF({ ...f, color: c })} className={cn("h-7 w-7 rounded-full border border-line ring-offset-2 ring-offset-surface", f.color === c && "ring-2 ring-brand-500")} style={{ background: c || "conic-gradient(#2563eb,#059669,#ea580c,#2563eb)" }} title={c ? c : "Automatique"} />
             ))}

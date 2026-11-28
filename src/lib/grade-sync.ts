@@ -170,7 +170,8 @@ export function queueGrade(g: Omit<PendingGrade, "at">) {
   load();
   const item: PendingGrade = { ...g, at: Date.now() };
   set({ pending: { ...state.pending, [k(g.assessment_id, g.student_id)]: item } });
-  flushSoon(state.offline ? 1000 : 300);
+  // Regroupement : les cotes tapées à la suite partent dans une même requête (affichage déjà instantané)
+  flushSoon(state.offline ? 1000 : 2000);
 }
 
 export function retryNow() {

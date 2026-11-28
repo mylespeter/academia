@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Download, File, FileImage, FileSpreadsheet, FileText, Trash2, Upload } from "lucide-react";
+import { Download, Trash2, Upload } from "lucide-react";
+import { FileIcon } from "./file-icon";
 import { Button, TextButton } from "@/components/ui/button";
 import { FileDrop, Field, Input, Select } from "@/components/ui/form";
 import { Modal, useConfirm } from "@/components/ui/overlay";
@@ -27,12 +28,7 @@ export type Doc = {
   created_at: string;
 };
 
-export function FileIcon({ mime, className = "h-5 w-5" }: { mime?: string | null; className?: string }) {
-  if (mime?.startsWith("image/")) return <FileImage className={className} />;
-  if (mime?.includes("sheet") || mime?.includes("excel") || mime?.includes("csv")) return <FileSpreadsheet className={className} />;
-  if (mime?.includes("pdf") || mime?.includes("word") || mime?.startsWith("text/")) return <FileText className={className} />;
-  return <File className={className} />;
-}
+export { FileIcon } from "./file-icon";
 
 /** Fenêtre d'envoi de document (cours, examen, ou personnel). */
 export function UploadModal({
@@ -109,7 +105,7 @@ export function UploadModal({
           <ul className="space-y-1">
             {files.map((f, i) => (
               <li key={i} className="flex items-center gap-2 rounded-lg bg-subtle px-3 py-1.5 text-sm">
-                <FileIcon mime={f.type} className="h-4 w-4 text-muted" />
+                <FileIcon name={f.name} mime={f.type} size={28} />
                 <span className="flex-1 truncate">{f.name}</span>
                 <span className="text-xs text-muted">{fileSize(f.size)}</span>
                 <button onClick={() => setFiles((x) => x.filter((_, j) => j !== i))} className="text-faint hover:text-red-600">
@@ -162,9 +158,7 @@ export function DocList({ docs, canDelete, onChanged }: { docs: Doc[]; canDelete
     <ul className="divide-y divide-line">
       {docs.map((d) => (
         <li key={d.id} className="flex items-center gap-3 py-2.5">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent-soft text-accent">
-            <FileIcon mime={d.mime_type} className="h-4 w-4" />
-          </span>
+          <FileIcon name={d.file_name} mime={d.mime_type} size={38} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{d.title}</div>
             <div className="truncate text-xs text-muted">
