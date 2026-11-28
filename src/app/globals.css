@@ -1,0 +1,187 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ═══════════════ Design tokens ═══════════════
+   Bleu foncé (navy) = identité / actions principales
+   Bleu clair (brand) = accents, liens, focus, sélection
+   Vert (success)     = réussite, validation, en ligne          */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --color-navy-50: #eef3fb;
+  --color-navy-100: #d7e2f4;
+  --color-navy-200: #aec4e8;
+  --color-navy-300: #7c9dd6;
+  --color-navy-400: #4a72bd;
+  --color-navy-500: #2b54a0;
+  --color-navy-600: #1d4084;
+  --color-navy-700: #15336d;
+  --color-navy-800: #0f2a5c;
+  --color-navy-900: #0b2a5b;
+  --color-navy-950: #071a3a;
+
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+
+  --color-success-50: #ecfdf5;
+  --color-success-100: #d1fae5;
+  --color-success-200: #a7f3d0;
+  --color-success-400: #34d399;
+  --color-success-500: #10b981;
+  --color-success-600: #059669;
+  --color-success-700: #047857;
+
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  /* Pas d'ombres dans l'interface : uniquement des bordures fines */
+  --shadow-card: 0 0 #0000;
+  --shadow-pop: 0 0 #0000;
+
+  --animate-in: fade-in 140ms ease-out;
+  --animate-slide: slide-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+}
+
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --subtle: #f8fafc;
+  --hover: #f1f5f9;
+  --line: #e6e8ec;
+  --line-strong: #d4d8df;
+  --fg: #0f172a;
+  --muted: #5b6474;
+  --faint: #94a3b8;
+  --primary: #0b2a5b;
+  --primary-hover: #15336d;
+  --primary-fg: #ffffff;
+  --accent: #2563eb;
+  --accent-soft: #eff6ff;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #050c1a;
+  --surface: #0a1428;
+  --subtle: #0d1a33;
+  --hover: #12213f;
+  --line: #1a2a49;
+  --line-strong: #263a61;
+  --fg: #e5ebf5;
+  --muted: #94a3b8;
+  --faint: #64748b;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --primary-fg: #ffffff;
+  --accent: #60a5fa;
+  --accent-soft: rgb(59 130 246 / 0.14);
+  color-scheme: dark;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(2px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(16 185 129 / 0.5); }
+  100% { box-shadow: 0 0 0 6px rgb(16 185 129 / 0); }
+}
+
+@layer base {
+  html, body { height: 100%; }
+  body {
+    @apply bg-bg text-fg antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  * { @apply border-line; }
+  ::selection { background: rgb(59 130 246 / 0.25); }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="number"] { -moz-appearance: textfield; }
+  /* Masque l'œil natif d'Edge / IE (on utilise le nôtre) */
+  input::-ms-reveal, input::-ms-clear { display: none; }
+
+  /* Curseur « main » sur tout ce qui est cliquable (Tailwind v4 ne le met plus par défaut) */
+  button:not(:disabled),
+  a[href],
+  summary,
+  label[for],
+  select:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="combobox"]:not(:disabled),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="menuitem"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="file"],
+  input[type="color"],
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+  [onclick],
+  tr[data-clickable="true"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .focus-ring { @apply outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-0; }
+  .card { @apply rounded-2xl border border-line bg-surface; }
+  .scrollbar-thin { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  .scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+  .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .online-dot { animation: pulse-ring 1.6s ease-out infinite; }
+  .no-select { user-select: none; -webkit-user-select: none; }
+  .tabular { font-variant-numeric: tabular-nums; }
+}
+
+/* ─── Invite de commandes simulée ─── */
+/* Curseur « souligné » clignotant comme dans conhost.exe */
+@keyframes cmd-blink {
+  0%, 49% { box-shadow: inset 0 -0.2em 0 var(--cmd-fg, #ccc); }
+  50%, 100% { box-shadow: none; }
+}
+.cmd-caret { animation: cmd-blink 1.06s step-end infinite; }
+.cmd-scroll { scrollbar-width: auto; scrollbar-color: #5a5a5a #171717; }
+.cmd-scroll::-webkit-scrollbar { width: 14px; }
+.cmd-scroll::-webkit-scrollbar-track { background: #171717; }
+.cmd-scroll::-webkit-scrollbar-thumb { background: #5a5a5a; border: 3px solid #171717; }

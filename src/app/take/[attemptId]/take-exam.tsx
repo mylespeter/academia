@@ -1,0 +1,1183 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "@/lib/navigation";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  CameraOff,
+  Check,
+  CheckCircle2,
+  Clock,
+  CloudOff,
+  Download,
+  FileUp,
+  Loader2,
+  Maximize,
+  Paperclip,
+  Play,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  WifiOff,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/overlay";
+import { Spinner } from "@/components/ui/feedback";
+import { useToast } from "@/components/ui/toast";
+import { LogoMark } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { AnswerView, QuestionAttachment, type AttemptPayload, type AttemptQuestion } from "@/components/exam/answer-view";
+import { api, ApiError, navStart } from "@/lib/client";
+import { cn, fileSize, fmtDateTime, fmtScore } from "@/lib/utils";
+
+type Settings = {
+  block_copy?: boolean;
+  block_paste?: boolean;
+  block_context_menu?: boolean;
+  block_shortcuts?: boolean;
+  detect_tab_switch?: boolean;
+  detect_resize?: boolean;
+  require_fullscreen?: boolean;
+  camera?: boolean;
+  camera_interval_sec?: number;
+  max_violations?: number;
+  one_question_per_page?: boolean;
+  lock_navigation?: boolean;
+};
+
+const RULES: { key: keyof Settings; label: string }[] = [
+  { key: "block_copy", label: "Copier / couper désactivé" },
+  { key: "block_paste", label: "Coller désactivé" },
+  { key: "block_context_menu", label: "Clic droit désactivé" },
+  { key: "block_shortcuts", label: "Raccourcis clavier bloqués" },
+  { key: "detect_tab_switch", label: "Changement d'onglet surveillé" },
+  { key: "detect_resize", label: "Redimensionnement surveillé" },
+  { key: "require_fullscreen", label: "Plein écran obligatoire" },
+  { key: "camera", label: "Caméra activée (captures périodiques)" },
+  { key: "lock_navigation", label: "Pas de retour aux questions précédentes" },
+];
+
+export function TakeExam({ attemptId, studentName }: { attemptId: string; studentName: string }) {
+  const toast = useToast();
+  const router = useRouter();
+  const [data, setData] = useState<AttemptPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [files, setFiles] = useState<Record<string, string>>({});
+  const [started, setStarted] = useState(false);
+  const [page, setPage] = useState(0);
+  const [maxPage, setMaxPage] = useState(0);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [violations, setViolations] = useState(0);
+  const [fsLost, setFsLost] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const [camState, setCamState] = useState<"off" | "on" | "denied">("off");
+  const [online, setOnline] = useState(true);
+  const [queuedSubmit, setQueuedSubmit] = useState<null | "submit" | "timeout">(null);
+  const offset = useRef(0);
+  const pending = useRef<Record<string, unknown>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const finished = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api<AttemptPayload>(`/api/attempts/${attemptId}`);
+      offset.current = new Date(d.server_now).getTime() - Date.now();
+      setData(d);
+      setViolations(d.violations);
+      const a: Record<string, unknown> = {};
+      const f: Record<string, string> = {};
+      d.questions.forEach((q) => {
+        if (q.answer !== null && q.answer !== undefined) a[q.id] = q.answer;
+        if (q.file_name) f[q.id] = q.file_name;
+      });
+      // Récupération d'une sauvegarde locale plus récente (coupure réseau)
+      try {
+        const local = JSON.parse(localStorage.getItem(`attempt:${attemptId}`) || "{}");
+        Object.assign(a, local);
+        if (Object.keys(local).length) pending.current = { ...local };
+      } catch {
+        /* ignore */
+      }
+      setAnswers(a);
+      setFiles(f);
+      if (d.status !== "in_progress") finished.current = true;
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [attemptId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const settings: Settings = (data?.settings as Settings) || {};
+  const inProgress = data?.status === "in_progress";
+  const deadline = data?.deadline_at ? new Date(data.deadline_at).getTime() : null;
+  const remaining = deadline ? Math.max(0, deadline - (now + offset.current)) : null;
+
+  /* ───────── Sauvegarde automatique (résiste aux coupures réseau) ─────────
+   * Chaque réponse est d'abord écrite sur l'appareil (localStorage), puis envoyée.
+   * En cas d'échec, elle reste en file et part dès que la connexion revient.
+   * Les infractions et le dépôt de la copie suivent le même principe.
+   */
+  const inFlight = useRef(false);
+  const localKey = `attempt:${attemptId}`;
+  const submitKey = `attempt:${attemptId}:submit`;
+  const eventQueue = useRef<{ type: string; detail?: unknown }[]>([]);
+
+  const forgetLocal = useCallback(
+    (sent: [string, unknown][]) => {
+      try {
+        const local = JSON.parse(localStorage.getItem(localKey) || "{}");
+        for (const [k, v] of sent) if (JSON.stringify(local[k]) === JSON.stringify(v)) delete local[k];
+        if (Object.keys(local).length) localStorage.setItem(localKey, JSON.stringify(local));
+        else localStorage.removeItem(localKey);
+      } catch {
+        /* ignore */
+      }
+    },
+    [localKey]
+  );
+
+  const flush = useCallback(async () => {
+    if (inFlight.current) return false;
+    const entries = Object.entries(pending.current);
+    if (!entries.length) return true;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setOnline(false);
+      setSaveState("error");
+      return false;
+    }
+    inFlight.current = true;
+    pending.current = {};
+    setSaveState("saving");
+    try {
+      await api(`/api/attempts/${attemptId}/answer`, {
+        method: "PUT",
+        invalidate: false,
+        body: { answers: entries.map(([question_id, answer]) => ({ question_id, answer: answer ?? null })) },
+      });
+      setSaveState("saved");
+      setOnline(true);
+      forgetLocal(entries);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        finished.current = true;
+        await load();
+        return false;
+      }
+      // Remise en file (sans écraser une saisie plus récente)
+      entries.forEach(([k, v]) => {
+        if (!(k in pending.current)) pending.current[k] = v;
+      });
+      setSaveState("error");
+      if (!(e instanceof ApiError) || e.status >= 500) setOnline(false);
+      return false;
+    } finally {
+      inFlight.current = false;
+    }
+  }, [attemptId, load, forgetLocal]);
+
+  /** Infractions enregistrées hors ligne : renvoyées au retour de la connexion. */
+  const flushEvents = useCallback(async () => {
+    while (eventQueue.current.length) {
+      const ev = eventQueue.current[0];
+      try {
+        await api(`/api/attempts/${attemptId}/events`, { body: ev, invalidate: false });
+        eventQueue.current.shift();
+      } catch {
+        return;
+      }
+    }
+  }, [attemptId]);
+
+  const setAnswer = (qid: string, v: unknown) => {
+    setAnswers((a) => ({ ...a, [qid]: v }));
+    pending.current[qid] = v;
+    try {
+      const local = JSON.parse(localStorage.getItem(`attempt:${attemptId}`) || "{}");
+      localStorage.setItem(`attempt:${attemptId}`, JSON.stringify({ ...local, [qid]: v }));
+    } catch {
+      /* ignore */
+    }
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 700);
+  };
+
+  useEffect(() => {
+    if (!inProgress || !started) return;
+    let tick = 0;
+    const t = setInterval(() => {
+      setNow(Date.now());
+      tick++;
+      // Hors ligne : nouvel essai toutes les 5 s (sinon chaque seconde)
+      if (Object.keys(pending.current).length && (online || tick % 5 === 0)) flush();
+      if (eventQueue.current.length && (online || tick % 5 === 0)) flushEvents();
+    }, 1000);
+    return () => clearInterval(t);
+  }, [inProgress, started, flush, flushEvents, online]);
+
+  // État du réseau + envoi de secours à la fermeture de la page
+  useEffect(() => {
+    const goOnline = () => {
+      setOnline(true);
+      flush();
+      flushEvents();
+    };
+    const goOffline = () => setOnline(false);
+    const beacon = () => {
+      const entries = Object.entries(pending.current);
+      if (!entries.length || !navigator.sendBeacon) return;
+      const body = JSON.stringify({ answers: entries.map(([question_id, answer]) => ({ question_id, answer: answer ?? null })) });
+      navigator.sendBeacon(`/api/attempts/${attemptId}/answer`, new Blob([body], { type: "application/json" }));
+    };
+    const onHide = () => document.visibilityState === "hidden" && beacon();
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    window.addEventListener("pagehide", beacon);
+    document.addEventListener("visibilitychange", onHide);
+    if (navigator.onLine === false) setOnline(false);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+      window.removeEventListener("pagehide", beacon);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, [attemptId, flush, flushEvents]);
+
+  /* ───────── Journal d'infractions ───────── */
+  const lastEvent = useRef<Record<string, number>>({});
+  const report = useCallback(
+    async (type: string, detail?: unknown) => {
+      if (finished.current) return;
+      const t = Date.now();
+      if (lastEvent.current[type] && t - lastEvent.current[type] < 1500) return; // anti-rafale
+      lastEvent.current[type] = t;
+      try {
+        const r = await api<{ violations: number; max_violations: number; auto_submitted: boolean }>(`/api/attempts/${attemptId}/events`, { body: { type, detail }, invalidate: false });
+        setViolations(r.violations);
+        if (r.auto_submitted) {
+          finished.current = true;
+          toast.error("Copie déposée automatiquement", "Nombre maximal d'infractions atteint.");
+          load();
+        } else if (r.max_violations && ["copy", "cut", "paste", "context_menu", "tab_switch", "blur", "resize", "fullscreen_exit", "shortcut", "devtools", "print", "camera_lost", "camera_denied"].includes(type)) {
+          toast.warning(`Infraction enregistrée (${r.violations}/${r.max_violations})`, "Au-delà, votre copie sera déposée automatiquement.");
+        }
+      } catch (e) {
+        // Hors ligne : l'infraction est conservée et renvoyée plus tard
+        if (!(e instanceof ApiError) || e.status >= 500) eventQueue.current.push({ type, detail });
+      }
+    },
+    [attemptId, load, toast]
+  );
+
+  /* ───────── Dépôt ───────── */
+  const submit = useCallback(
+    async (reason: "submit" | "timeout" = "submit") => {
+      if (finished.current && reason === "submit" && !queuedSubmit) return;
+      setSubmitting(true);
+      const saved = await flush();
+      try {
+        if (!saved && Object.keys(pending.current).length) throw new Error("offline");
+        await flushEvents();
+        await api(`/api/attempts/${attemptId}/submit`, { body: { reason } });
+        finished.current = true;
+        setQueuedSubmit(null);
+        try {
+          localStorage.removeItem(localKey);
+          localStorage.removeItem(submitKey);
+        } catch {
+          /* ignore */
+        }
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        await load();
+      } catch (e) {
+        if (e instanceof ApiError && e.status < 500 && e.status !== 408) {
+          toast.error(e.message);
+        } else {
+          // Pas de réseau : le dépôt est mis en attente et sera envoyé automatiquement
+          setQueuedSubmit(reason);
+          setOnline(false);
+          try {
+            localStorage.setItem(submitKey, reason);
+          } catch {
+            /* ignore */
+          }
+        }
+      } finally {
+        setSubmitting(false);
+        setConfirmOpen(false);
+      }
+    },
+    [attemptId, flush, flushEvents, load, toast, queuedSubmit, localKey, submitKey]
+  );
+
+  // Dépôt en attente : nouvel essai régulier et au retour du réseau
+  useEffect(() => {
+    if (!queuedSubmit) return;
+    const retry = () => !submitting && submit(queuedSubmit);
+    const t = setInterval(retry, 8000);
+    window.addEventListener("online", retry);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", retry);
+    };
+  }, [queuedSubmit, submit, submitting]);
+
+  // Reprise d'un dépôt resté en attente (page rechargée hors ligne)
+  useEffect(() => {
+    if (!data || data.status !== "in_progress") return;
+    try {
+      const r = localStorage.getItem(submitKey) as "submit" | "timeout" | null;
+      if (r) setQueuedSubmit(r);
+    } catch {
+      /* ignore */
+    }
+  }, [data, submitKey]);
+
+  // Temps écoulé
+  useEffect(() => {
+    if (started && inProgress && remaining === 0 && !finished.current) {
+      toast.warning("Temps écoulé", "Votre copie est déposée automatiquement.");
+      submit("timeout");
+    }
+  }, [remaining, started, inProgress, submit, toast]);
+
+  /* ───────── Anti-triche ───────── */
+  useEffect(() => {
+    if (!started || !inProgress) return;
+    const s = settings;
+    const onCopy = (e: ClipboardEvent) => {
+      if (s.block_copy) {
+        e.preventDefault();
+        report(e.type === "cut" ? "cut" : "copy");
+      }
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (s.block_paste) {
+        e.preventDefault();
+        report("paste");
+      }
+    };
+    const onContext = (e: MouseEvent) => {
+      if (s.block_context_menu) {
+        e.preventDefault();
+        report("context_menu");
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      if (s.block_copy && mod && ["c", "x", "a"].includes(k) && !(k === "a" && (e.target as HTMLElement).tagName.match(/INPUT|TEXTAREA/))) {
+        e.preventDefault();
+        report("copy");
+      }
+      if (s.block_paste && mod && k === "v") {
+        e.preventDefault();
+        report("paste");
+      }
+      if (s.block_shortcuts) {
+        if (k === "f12" || (mod && e.shiftKey && ["i", "j", "c"].includes(k)) || (mod && k === "u")) {
+          e.preventDefault();
+          report("devtools");
+        } else if (mod && ["p", "s"].includes(k)) {
+          e.preventDefault();
+          report(k === "p" ? "print" : "shortcut");
+        } else if (k === "printscreen") report("shortcut");
+      }
+    };
+    const onVis = () => {
+      if (s.detect_tab_switch && document.visibilityState === "hidden") report("tab_switch");
+    };
+    let blurT: ReturnType<typeof setTimeout> | null = null;
+    const onBlur = () => {
+      if (!s.detect_tab_switch) return;
+      blurT = setTimeout(() => document.visibilityState === "visible" && !document.hasFocus() && report("blur"), 400);
+    };
+    const onFocus = () => blurT && clearTimeout(blurT);
+    let resizeT: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (!s.detect_resize) return;
+      if (resizeT) clearTimeout(resizeT);
+      resizeT = setTimeout(() => {
+        const small = window.innerWidth < screen.availWidth * 0.8 || window.innerHeight < screen.availHeight * 0.7;
+        if (small) report("resize", { w: window.innerWidth, h: window.innerHeight });
+      }, 600);
+    };
+    const onFs = () => {
+      if (!s.require_fullscreen) return;
+      if (!document.fullscreenElement && !finished.current) {
+        setFsLost(true);
+        report("fullscreen_exit");
+      } else setFsLost(false);
+    };
+    const onSelect = (e: Event) => {
+      if (s.block_copy && !(e.target as HTMLElement)?.closest?.("input,textarea")) e.preventDefault();
+    };
+    document.addEventListener("copy", onCopy);
+    document.addEventListener("cut", onCopy);
+    document.addEventListener("paste", onPaste, true);
+    document.addEventListener("contextmenu", onContext);
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("visibilitychange", onVis);
+    document.addEventListener("fullscreenchange", onFs);
+    document.addEventListener("selectstart", onSelect);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("resize", onResize);
+    const before = (e: BeforeUnloadEvent) => {
+      if (!finished.current) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", before);
+    return () => {
+      document.removeEventListener("copy", onCopy);
+      document.removeEventListener("cut", onCopy);
+      document.removeEventListener("paste", onPaste, true);
+      document.removeEventListener("contextmenu", onContext);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("visibilitychange", onVis);
+      document.removeEventListener("fullscreenchange", onFs);
+      document.removeEventListener("selectstart", onSelect);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("beforeunload", before);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [started, inProgress, report, JSON.stringify(settings)]);
+
+  /* ───────── Caméra ───────── */
+  const startCamera = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: "user" }, audio: false });
+      streamRef.current = stream;
+      setCamState("on");
+      stream.getVideoTracks()[0].addEventListener("ended", () => {
+        setCamState("denied");
+        report("camera_lost");
+      });
+      report("camera_on");
+      return true;
+    } catch {
+      setCamState("denied");
+      report("camera_denied");
+      return false;
+    }
+  }, [report]);
+
+  useEffect(() => {
+    if (videoRef.current && streamRef.current) videoRef.current.srcObject = streamRef.current;
+  }, [camState, started]);
+
+  useEffect(() => {
+    if (!started || !inProgress || !settings.camera || camState !== "on") return;
+    const every = Math.max(10, settings.camera_interval_sec || 60) * 1000;
+    const snap = () => {
+      const v = videoRef.current;
+      if (!v || !v.videoWidth || finished.current) return;
+      const c = document.createElement("canvas");
+      c.width = 320;
+      c.height = Math.round((320 * v.videoHeight) / v.videoWidth);
+      c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
+      c.toBlob(
+        (b) => {
+          if (!b) return;
+          const fd = new FormData();
+          fd.append("type", "snapshot");
+          fd.append("file", b, "snap.jpg");
+          fetch(`/api/attempts/${attemptId}/events`, { method: "POST", body: fd }).catch(() => {});
+        },
+        "image/jpeg",
+        0.6
+      );
+    };
+    const first = setTimeout(snap, 3000);
+    const t = setInterval(snap, every);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [started, inProgress, settings.camera, settings.camera_interval_sec, camState, attemptId]);
+
+  useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
+
+  const begin = async () => {
+    if (settings.camera) {
+      const ok = await startCamera();
+      if (!ok) {
+        toast.error("Caméra requise", "Autorisez l'accès à la caméra pour passer ce test.");
+        return;
+      }
+    }
+    if (settings.require_fullscreen) {
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch {
+        toast.error("Plein écran requis", "Votre navigateur a refusé le plein écran.");
+        return;
+      }
+    }
+    report(Object.keys(answers).length ? "resume" : "start");
+    setStarted(true);
+  };
+
+  /* ───────── Rendu ───────── */
+  const questions = data?.questions || [];
+  const isAnswered = (q: AttemptQuestion) => {
+    if (q.type === "file") return Boolean(files[q.id]);
+    const v = answers[q.id];
+    return !(v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length));
+  };
+  const answeredCount = questions.filter(isAnswered).length;
+  const perPage = settings.one_question_per_page || settings.lock_navigation;
+  const visibleQs = perPage ? questions.slice(page, page + 1) : questions;
+  const unansweredRequired = questions.filter((q) => q.required && !isAnswered(q));
+
+  const goto = (p: number) => {
+    if (settings.lock_navigation && p < maxPage) return;
+    setPage(p);
+    setMaxPage((m) => Math.max(m, p));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const navDisabled = (i: number) => Boolean(settings.lock_navigation && (i < maxPage || i > maxPage));
+  const jump = (i: number) => {
+    if (perPage) goto(i);
+    else document.getElementById(`q-${questions[i].id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  /** Sortie du test : remplace l'historique pour ne pas revenir sur la copie par « Précédent ». */
+  const leave = (href: string) => {
+    navStart();
+    router.replace(href);
+  };
+
+  const fmtRemaining = useMemo(() => {
+    if (remaining === null) return null;
+    const s = Math.floor(remaining / 1000);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    return `${h ? `${h}:` : ""}${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  }, [remaining]);
+
+  if (error)
+    return (
+      <Centered>
+        <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+          <AlertTriangle className="h-6 w-6" />
+        </div>
+        <p className="mt-4 font-medium">{error}</p>
+        <Link href="/student/exams" className="mt-4 inline-block text-sm text-accent hover:underline">
+          ← Retour à mes tests
+        </Link>
+      </Centered>
+    );
+  if (!data)
+    return (
+      <Centered>
+        <Spinner size="lg" className="mx-auto" />
+        <p className="mt-3 text-sm text-muted">Chargement du test…</p>
+      </Centered>
+    );
+
+  const backHref = `/student/exams/${data.exam_id}`;
+
+  /* ── Résultat ── */
+  if (!inProgress) {
+    const pct = data.score != null && data.max_score ? (data.score / data.max_score) * 100 : null;
+    return (
+      <div className="min-h-screen bg-bg">
+        <TopBar title={data.title} />
+        <main className="mx-auto max-w-3xl px-4 py-10">
+          <section className="card p-8 text-center">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-success-100 text-success-600 dark:bg-success-500/15 dark:text-success-400">
+              <CheckCircle2 className="h-7 w-7" />
+            </div>
+            <h1 className="mt-4 text-xl font-semibold">Copie déposée</h1>
+            <p className="mt-1 text-sm text-muted">
+              {data.submitted_at ? `Le ${fmtDateTime(data.submitted_at)}` : "Votre copie a bien été enregistrée."}
+            </p>
+            {data.submit_reason === "timeout" && <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">Dépôt automatique : le temps imparti était écoulé.</p>}
+            {data.submit_reason === "violations" && <p className="mt-2 text-sm text-red-600 dark:text-red-400">Dépôt automatique : trop d&apos;infractions aux règles du test.</p>}
+
+            {data.results_visible && data.score !== null ? (
+              <div className="mx-auto mt-8 max-w-xs">
+                <div className="text-5xl font-semibold tabular">
+                  {fmtScore(data.score)}
+                  <span className="text-xl font-normal text-muted"> / {fmtScore(data.max_score)}</span>
+                </div>
+                {pct != null && (
+                  <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-hover">
+                    <div className={cn("h-full rounded-full", pct >= 50 ? "bg-success-500" : "bg-red-500")} style={{ width: `${Math.min(100, pct)}%` }} />
+                  </div>
+                )}
+                {data.status === "pending_review" && <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">Note provisoire : des questions ouvertes restent à corriger.</p>}
+              </div>
+            ) : (
+              <p className="mx-auto mt-6 max-w-sm rounded-xl bg-subtle px-4 py-3 text-sm text-muted">
+                {data.status === "pending_review"
+                  ? "Votre copie contient des questions corrigées par l'enseignant. La note sera publiée après correction."
+                  : "Votre note sera communiquée ultérieurement."}
+              </p>
+            )}
+
+            <div className="mt-8 flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={() => leave("/student/exams")} icon={<ArrowLeft className="h-4 w-4" />}>
+                Mes tests
+              </Button>
+              <Button variant="primary" onClick={() => leave(backHref)}>
+                Détails du test
+              </Button>
+            </div>
+          </section>
+
+          {data.results_visible && (
+            <section className="mt-6">
+              <h2 className="mb-3 text-sm font-semibold text-muted">Correction</h2>
+              <div className="card divide-y divide-line overflow-hidden">
+                {questions.map((q, i) => (
+                  <div key={q.id} className="p-5">
+                    <div className="mb-3 flex items-start gap-3">
+                      <span className="mt-0.5 grid h-6 min-w-6 shrink-0 place-items-center rounded-md bg-hover px-1 text-xs font-semibold text-muted tabular">{i + 1}</span>
+                      <p className="flex-1 whitespace-pre-wrap font-medium">{q.prompt}</p>
+                      <span className="shrink-0 text-sm tabular">
+                        <b>{q.points_awarded != null ? fmtScore(q.points_awarded) : "…"}</b>
+                        <span className="text-muted"> / {fmtScore(q.points)}</span>
+                      </span>
+                    </div>
+                    <div className="pl-9">
+                      <AnswerView q={q} />
+                      {q.feedback && <p className="mt-3 rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">{q.feedback}</p>}
+                      {q.explanation && <p className="mt-2 text-sm text-muted">{q.explanation}</p>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </main>
+      </div>
+    );
+  }
+
+  /* ── Écran d'accueil ── */
+  if (!started) {
+    const active = RULES.filter((r) => settings[r.key]);
+    const totalMin = data.deadline_at ? Math.round((new Date(data.deadline_at).getTime() - new Date(data.started_at).getTime()) / 60000) : null;
+    return (
+      <div className="min-h-screen bg-bg">
+        <TopBar title={data.title} back={backHref} />
+        <main className="mx-auto max-w-2xl px-4 py-10">
+          <p className="text-sm text-muted">Bonjour {studentName.split(" ").slice(-1)[0] || studentName},</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{data.title}</h1>
+
+          <dl className="mt-6 grid grid-cols-3 divide-x divide-line rounded-2xl border border-line bg-surface">
+            <Stat label="Questions" value={String(questions.length)} />
+            <Stat label="Points" value={fmtScore(data.max_score)} />
+            <Stat label={answeredCount ? "Temps restant" : "Durée"} value={fmtRemaining ?? (totalMin ? `${totalMin} min` : "Libre")} />
+          </dl>
+
+          {answeredCount > 0 && (
+            <p className="mt-4 flex items-center gap-2 rounded-xl bg-accent-soft px-4 py-2.5 text-sm text-accent">
+              <RotateCcw className="h-4 w-4" /> Reprise : {answeredCount} réponse(s) déjà enregistrée(s).
+            </p>
+          )}
+
+          {data.instructions && (
+            <section className="mt-8">
+              <h2 className="text-sm font-semibold">Consignes</h2>
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-muted">{data.instructions}</p>
+            </section>
+          )}
+
+          {active.length > 0 && (
+            <section className="mt-8">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                <ShieldCheck className="h-4 w-4 text-accent" /> Règles du test
+              </h2>
+              <ul className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                {active.map((r) => (
+                  <li key={r.key} className="flex items-center gap-2 text-sm text-muted">
+                    <Check className="h-4 w-4 shrink-0 text-success-600 dark:text-success-400" /> {r.label}
+                  </li>
+                ))}
+              </ul>
+              {!!settings.max_violations && (
+                <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">
+                  Au-delà de {settings.max_violations} infraction(s), la copie est déposée automatiquement.
+                </p>
+              )}
+            </section>
+          )}
+
+          {data.attachments.length > 0 && (
+            <section className="mt-8">
+              <h2 className="text-sm font-semibold">Documents</h2>
+              <div className="mt-3">
+                <AttachmentList items={data.attachments} />
+              </div>
+            </section>
+          )}
+
+          <Button
+            variant="primary"
+            size="lg"
+            className="mt-10 w-full"
+            onClick={begin}
+            icon={settings.require_fullscreen ? <Maximize className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          >
+            {answeredCount ? "Reprendre le test" : "Commencer le test"}
+          </Button>
+          <p className="mt-3 text-center text-xs text-faint">Vos réponses sont enregistrées automatiquement au fil de l&apos;eau.</p>
+        </main>
+      </div>
+    );
+  }
+
+  /* ── Test en cours ── */
+  const lowTime = remaining !== null && remaining < 5 * 60000;
+  const progress = questions.length ? (answeredCount / questions.length) * 100 : 0;
+  const totalMs = data.deadline_at ? Math.max(1, new Date(data.deadline_at).getTime() - new Date(data.started_at).getTime()) : 0;
+
+  return (
+    <div className={cn("min-h-screen bg-bg", settings.block_copy && "no-select")}>
+      <header className="sticky top-0 z-30 border-b border-line bg-surface">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
+          <LogoMark size={26} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold">{data.title}</div>
+            <div className="flex items-center gap-1.5 text-xs text-muted">
+              {saveState === "saving" ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin" /> Enregistrement…
+                </>
+              ) : saveState === "error" || !online ? (
+                <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                  <CloudOff className="h-3 w-3" /> Hors ligne · {Object.keys(pending.current).length} réponse(s) sur l’appareil
+                </span>
+              ) : saveState === "saved" ? (
+                <span className="inline-flex items-center gap-1 text-success-600 dark:text-success-400">
+                  <Check className="h-3 w-3" /> Enregistré
+                </span>
+              ) : (
+                "Sauvegarde automatique"
+              )}
+            </div>
+          </div>
+
+          {violations > 0 && (
+            <span className="hidden items-center gap-1 rounded-lg bg-red-50 px-2 py-1 text-xs font-medium text-red-600 sm:inline-flex dark:bg-red-500/10 dark:text-red-400">
+              <AlertTriangle className="h-3.5 w-3.5" /> {violations}
+              {settings.max_violations ? `/${settings.max_violations}` : ""}
+            </span>
+          )}
+          {fmtRemaining && (
+            <div
+              className={cn(
+                "flex h-9 items-center gap-1.5 rounded-lg px-3 font-mono text-[15px] font-semibold tabular",
+                lowTime ? "bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400" : "bg-subtle text-fg"
+              )}
+            >
+              <Clock className="h-4 w-4" /> {fmtRemaining}
+            </div>
+          )}
+          <Button variant="success" size="sm" icon={<Send className="h-4 w-4" />} onClick={() => setConfirmOpen(true)}>
+            <span className="hidden sm:inline">Déposer</span>
+          </Button>
+        </div>
+        {/* Barre : temps restant (ou progression si pas de minuterie) */}
+        <div className="h-0.5 bg-hover">
+          <div
+            className={cn("h-full transition-all", lowTime ? "bg-red-500" : "bg-brand-500")}
+            style={{ width: `${remaining !== null && totalMs ? (remaining / totalMs) * 100 : progress}%` }}
+          />
+        </div>
+      </header>
+
+      {/* Connexion perdue : rien n'est perdu, tout est gardé sur l'appareil */}
+      {(!online || saveState === "error") && !queuedSubmit && (
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <div className="mx-auto flex max-w-6xl items-center gap-2">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            <span>
+              <b>Connexion perdue.</b> Continuez normalement : vos réponses sont gardées sur cet appareil et seront envoyées automatiquement dès le retour du réseau.
+              Ne fermez pas cette page.
+            </span>
+            <button onClick={() => (flush(), flushEvents())} className="ml-auto shrink-0 font-medium underline-offset-2 hover:underline">
+              Réessayer
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Navigation mobile */}
+      <div className="no-scrollbar sticky top-[58px] z-20 flex gap-1.5 overflow-x-auto border-b border-line bg-bg px-4 py-2 lg:hidden">
+        {questions.map((q, i) => (
+          <QChip key={q.id} n={i + 1} answered={isAnswered(q)} current={perPage ? i === page : false} disabled={navDisabled(i)} onClick={() => jump(i)} />
+        ))}
+      </div>
+
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 lg:grid-cols-[232px_minmax(0,1fr)]">
+        <aside className="hidden lg:block">
+          <div className="sticky top-24 space-y-6">
+            <div>
+              <div className="flex items-baseline justify-between">
+                <p className="text-xs font-medium text-muted">Progression</p>
+                <p className="text-xs tabular text-muted">
+                  <b className="text-fg">{answeredCount}</b> / {questions.length}
+                </p>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-hover">
+                <div className="h-full rounded-full bg-success-500 transition-all" style={{ width: `${progress}%` }} />
+              </div>
+              <div className="mt-4 grid grid-cols-5 gap-1.5">
+                {questions.map((q, i) => (
+                  <QChip key={q.id} n={i + 1} answered={isAnswered(q)} current={perPage ? i === page : false} disabled={navDisabled(i)} onClick={() => jump(i)} />
+                ))}
+              </div>
+              <div className="mt-3 flex gap-3 text-[11px] text-faint">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm bg-brand-500" /> Répondue
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm border border-line-strong" /> À faire
+                </span>
+              </div>
+            </div>
+
+            {settings.camera && (
+              <div>
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted">
+                  <span className={cn("h-1.5 w-1.5 rounded-full", camState === "on" ? "animate-pulse bg-red-500" : "bg-slate-400")} />
+                  Caméra {camState === "on" ? "active" : "inactive"}
+                </p>
+                <div className="aspect-[4/3] overflow-hidden rounded-xl bg-navy-950">
+                  {camState === "on" ? (
+                    <video ref={videoRef} autoPlay muted playsInline className="h-full w-full -scale-x-100 object-cover" />
+                  ) : (
+                    <div className="grid h-full place-items-center text-red-400">
+                      <CameraOff className="h-6 w-6" />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {data.attachments.length > 0 && (
+              <div>
+                <p className="mb-2 text-xs font-medium text-muted">Documents</p>
+                <AttachmentList items={data.attachments} compact />
+              </div>
+            )}
+          </div>
+        </aside>
+
+        <main className="min-w-0 space-y-5">
+          {visibleQs.map((q) => {
+            const i = questions.indexOf(q);
+            return (
+              <section key={q.id} id={`q-${q.id}`} className="card scroll-mt-28 p-6 sm:p-7">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-xs font-medium text-muted">
+                    Question {i + 1} <span className="text-faint">/ {questions.length}</span>
+                    {q.required && <span className="ml-1 text-red-500">*</span>}
+                  </span>
+                  <span className="text-xs text-muted tabular">
+                    {fmtScore(q.points)} pt{q.points > 1 ? "s" : ""}
+                  </span>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap text-[17px] font-medium leading-relaxed">{q.prompt}</p>
+                <QuestionAttachment q={q} />
+                <div className="mt-5">
+                  <AnswerInput q={q} value={answers[q.id]} fileName={files[q.id]} onChange={(v) => setAnswer(q.id, v)} attemptId={attemptId} onFile={(n) => setFiles((f) => ({ ...f, [q.id]: n }))} />
+                </div>
+              </section>
+            );
+          })}
+
+          {perPage ? (
+            <div className="flex items-center justify-between gap-3">
+              <Button variant="ghost" disabled={page === 0 || settings.lock_navigation} onClick={() => goto(page - 1)} icon={<ArrowLeft className="h-4 w-4" />}>
+                Précédente
+              </Button>
+              {page < questions.length - 1 ? (
+                <Button variant="primary" onClick={() => goto(page + 1)}>
+                  Suivante <ArrowRight className="h-4 w-4" />
+                </Button>
+              ) : (
+                <Button variant="success" onClick={() => setConfirmOpen(true)} icon={<Send className="h-4 w-4" />}>
+                  Terminer et déposer
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2 py-6">
+              <Button variant="success" size="lg" onClick={() => setConfirmOpen(true)} icon={<Send className="h-4 w-4" />}>
+                Terminer et déposer
+              </Button>
+              <p className="text-xs text-faint">
+                {answeredCount} / {questions.length} question(s) répondue(s)
+              </p>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {queuedSubmit && (
+        <div className="fixed inset-0 z-[150] grid place-items-center bg-bg/95 p-6 text-center">
+          <div className="max-w-sm">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+              <CloudOff className="h-7 w-7" />
+            </div>
+            <h2 className="mt-4 text-lg font-semibold">Dépôt en attente de connexion</h2>
+            <p className="mt-2 text-sm text-muted">
+              Votre copie est prête et gardée sur cet appareil. Elle sera déposée automatiquement dès que la connexion reviendra.
+              <b className="text-fg"> Ne fermez pas cette page.</b>
+            </p>
+            <Button variant="primary" className="mt-6" loading={submitting} onClick={() => submit(queuedSubmit)}>
+              Réessayer maintenant
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {fsLost && settings.require_fullscreen && (
+        <div className="fixed inset-0 z-[200] grid place-items-center bg-navy-950/95 p-6 text-center text-white">
+          <div>
+            <Maximize className="mx-auto h-10 w-10" />
+            <p className="mt-4 text-xl font-semibold">Plein écran requis</p>
+            <p className="mt-1 text-sm text-white/70">La sortie du plein écran a été enregistrée. Revenez en plein écran pour continuer.</p>
+            <Button variant="accent" className="mt-6" onClick={() => document.documentElement.requestFullscreen().catch(() => {})}>
+              Revenir en plein écran
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Déposer votre copie ?"
+        footer={
+          <>
+            <Button onClick={() => setConfirmOpen(false)}>Continuer</Button>
+            <Button variant="success" loading={submitting} onClick={() => submit("submit")} icon={<Send className="h-4 w-4" />}>
+              Déposer définitivement
+            </Button>
+          </>
+        }
+      >
+        <div className="flex items-center gap-4">
+          <div className="text-3xl font-semibold tabular">
+            {answeredCount}
+            <span className="text-base font-normal text-muted"> / {questions.length}</span>
+          </div>
+          <p className="text-sm text-muted">question(s) répondue(s). Après le dépôt, vous ne pourrez plus modifier vos réponses.</p>
+        </div>
+        {unansweredRequired.length > 0 && (
+          <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            Obligatoire(s) sans réponse : {unansweredRequired.map((q) => questions.indexOf(q) + 1).join(", ")}
+          </p>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="px-4 py-3 text-center">
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className="mt-0.5 text-lg font-semibold tabular">{value}</dd>
+    </div>
+  );
+}
+
+function QChip({ n, answered, current, disabled, onClick }: { n: number; answered: boolean; current: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "h-8 min-w-8 shrink-0 rounded-lg px-1.5 text-xs font-semibold tabular transition disabled:cursor-not-allowed disabled:opacity-35",
+        answered ? "bg-brand-500 text-white hover:bg-brand-600" : "border border-line-strong text-muted hover:border-brand-400 hover:text-fg",
+        current && "ring-2 ring-brand-500 ring-offset-2 ring-offset-bg"
+      )}
+    >
+      {n}
+    </button>
+  );
+}
+
+function AnswerInput({
+  q,
+  value,
+  fileName,
+  onChange,
+  attemptId,
+  onFile,
+}: {
+  q: AttemptQuestion;
+  value: unknown;
+  fileName?: string;
+  onChange: (v: unknown) => void;
+  attemptId: string;
+  onFile: (name: string) => void;
+}) {
+  const toast = useToast();
+  const [uploading, setUploading] = useState(false);
+  if (q.type === "single" || q.type === "true_false" || q.type === "multiple") {
+    const multi = q.type === "multiple";
+    const sel = multi ? new Set((value as string[]) || []) : new Set(value ? [String(value)] : []);
+    return (
+      <div className={cn("grid gap-2", q.type === "true_false" && "sm:grid-cols-2")}>
+        {multi && <p className="mb-1 text-xs text-muted">Plusieurs réponses possibles</p>}
+        {q.options.map((o, i) => {
+          const on = sel.has(o.id);
+          return (
+            <button
+              key={o.id}
+              onClick={() => {
+                if (multi) {
+                  const n = new Set(sel);
+                  n.has(o.id) ? n.delete(o.id) : n.add(o.id);
+                  onChange([...n]);
+                } else onChange(on ? null : o.id);
+              }}
+              className={cn(
+                "flex w-full items-center gap-3 rounded-xl border px-4 py-3.5 text-left text-[15px] transition",
+                on ? "border-brand-500 bg-accent-soft ring-1 ring-brand-500" : "border-line hover:border-brand-300 hover:bg-subtle"
+              )}
+            >
+              <span
+                className={cn(
+                  "grid h-7 w-7 shrink-0 place-items-center border text-xs font-semibold transition",
+                  multi ? "rounded-md" : "rounded-lg",
+                  on ? "border-brand-600 bg-brand-600 text-white" : "border-line-strong bg-surface text-muted"
+                )}
+              >
+                {on ? <Check className="h-4 w-4" /> : q.type === "true_false" ? (i === 0 ? "V" : "F") : String.fromCharCode(65 + i)}
+              </span>
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+  if (q.type === "long_text") {
+    const text = (value as string) || "";
+    return (
+      <div>
+        <textarea
+          value={text}
+          onChange={(e) => onChange(e.target.value)}
+          rows={8}
+          placeholder="Rédigez votre réponse…"
+          className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-[15px] leading-relaxed outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10"
+        />
+        <p className="mt-1 text-right text-xs text-faint">{text.trim() ? text.trim().split(/\s+/).length : 0} mot(s)</p>
+      </div>
+    );
+  }
+  if (q.type === "file") {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <label className={cn("inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line-strong px-5 py-4 text-sm hover:border-brand-400 hover:bg-subtle", uploading && "opacity-60")}>
+          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
+          {fileName ? "Remplacer le fichier" : "Déposer un fichier"}
+          <input
+            type="file"
+            hidden
+            disabled={uploading}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              setUploading(true);
+              const fd = new FormData();
+              fd.append("question_id", q.id);
+              fd.append("file", f);
+              try {
+                const r = await api<{ file_name: string }>(`/api/attempts/${attemptId}/upload`, { form: fd });
+                onFile(r.file_name);
+                toast.success("Fichier déposé", `${f.name} (${fileSize(f.size)})`);
+              } catch (err) {
+                toast.error((err as Error).message);
+              } finally {
+                setUploading(false);
+                e.target.value = "";
+              }
+            }}
+          />
+        </label>
+        {fileName && (
+          <span className="inline-flex items-center gap-1.5 text-sm text-success-600">
+            <Paperclip className="h-4 w-4" /> {fileName}
+          </span>
+        )}
+      </div>
+    );
+  }
+  return (
+    <input
+      value={(value as string) ?? ""}
+      onChange={(e) => onChange(e.target.value)}
+      inputMode={q.type === "number" ? "decimal" : "text"}
+      placeholder={q.type === "number" ? "Votre réponse (nombre)" : "Votre réponse"}
+      className="h-12 w-full max-w-md rounded-xl border border-line bg-surface px-4 text-[15px] outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10"
+    />
+  );
+}
+
+function AttachmentList({ items, compact }: { items: AttemptPayload["attachments"]; compact?: boolean }) {
+  return (
+    <ul className="space-y-1.5">
+      {items.map((d) => (
+        <li key={d.id}>
+          <a
+            href={`/api/documents/${d.id}/download?inline=1`}
+            target="_blank"
+            rel="noreferrer"
+            className={cn("flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover", compact && "px-2 py-1.5 text-xs")}
+          >
+            <Download className="h-4 w-4 shrink-0 text-accent" />
+            <span className="truncate">{d.title}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TopBar({ title, back }: { title: string; back?: string }) {
+  return (
+    <header className="border-b border-line bg-surface">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
+        {back ? (
+          <Link href={back} className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg" title="Retour">
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+        ) : (
+          <LogoMark size={26} />
+        )}
+        <span className="truncate text-sm font-semibold">{title}</span>
+        <ThemeToggle className="ml-auto" />
+      </div>
+    </header>
+  );
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <div className="grid min-h-screen place-items-center p-6 text-center">{<div>{children}</div>}</div>;
+}
+
