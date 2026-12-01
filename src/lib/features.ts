@@ -9,7 +9,11 @@ export async function getFeatureConfig(): Promise<FeatureConfig> {
 
 export async function disabledFeatures(user: { id: string; role: string }): Promise<FeatureKey[]> {
   if (user.role === "admin") return [];
-  return disabledFor(await getFeatureConfig(), user.role, user.id);
+  try {
+    return disabledFor(await getFeatureConfig(), user.role, user.id);
+  } catch {
+    return []; // un incident sur ce réglage ne doit jamais bloquer l'application
+  }
 }
 
 export const FEATURE_KEYS: string[] = FEATURES.map((f) => f.key);

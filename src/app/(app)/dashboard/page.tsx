@@ -68,15 +68,22 @@ export default function Dashboard() {
   const me = useUser();
   const off = useDisabledFeatures();
   const { online, people } = useRealtimeCtx();
-  const { data } = useQuery<Dash>("/api/dashboard", { live: ["grades", "attempts", "users", "courses", "exams", "forms"] });
+  const { data, error, refetch } = useQuery<Dash>("/api/dashboard", { live: ["grades", "attempts", "users", "courses", "exams", "forms"] });
   const [tab, setTab] = useTabState<Tab>("overview", TABS);
   const [range, setRange] = useState<"14" | "7">("14");
   const hour = new Date().getHours();
 
-  if (!data)
+  if (!data && error)
     return (
-      <PageLoader label="Chargement du tableau de bord…" />
+      <div className="mx-auto max-w-md py-20 text-center">
+        <h1 className="text-lg font-semibold">Le tableau de bord n&apos;a pas pu se charger</h1>
+        <p className="mt-1.5 break-words text-sm text-muted">{error}</p>
+        <Button className="mt-5" variant="primary" onClick={() => refetch()}>
+          Réessayer
+        </Button>
+      </div>
     );
+  if (!data) return <PageLoader label="Chargement du tableau de bord…" />;
 
   const grades = data.activity.map((a) => a.grades);
   const subs = data.activity.map((a) => a.submissions);
