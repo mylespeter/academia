@@ -54,7 +54,7 @@ export function Gauge({ value, max = 100, label, sub }: { value: number; max?: n
 
 /* ─── Échelle commune : graduations « rondes » (1, 2, 5 × 10ⁿ) ─── */
 function niceScale(maxValue: number, steps = 4) {
-  const raw = Math.max(maxValue, 1) / steps;
+  const raw = Math.max(Number.isFinite(maxValue) ? maxValue : 1, 1) / steps;
   const p = Math.pow(10, Math.floor(Math.log10(raw)));
   const m = raw / p;
   const step = Math.max(m <= 1 ? p : m <= 2 ? 2 * p : m <= 5 ? 5 * p : 10 * p, 1);

@@ -85,9 +85,11 @@ export default function Dashboard() {
     );
   if (!data) return <PageLoader label="Chargement du tableau de bord…" />;
 
-  const grades = data.activity.map((a) => a.grades);
-  const subs = data.activity.map((a) => a.submissions);
-  const act = range === "7" ? data.activity.slice(-7) : data.activity;
+  // Valeurs toujours numériques : une valeur manquante ne doit jamais produire de NaN à l'écran
+  const all = (data.activity || []).map((a) => ({ ...a, grades: Number(a.grades) || 0, submissions: Number(a.submissions) || 0 }));
+  const grades = all.map((a) => a.grades);
+  const subs = all.map((a) => a.submissions);
+  const act = range === "7" ? all.slice(-7) : all;
 
   return (
     <div className="space-y-6">
