@@ -77,7 +77,7 @@ export async function fixRoles(groupIds: string[]) {
 export async function membersOf(groupIds: string[]) {
   if (!groupIds.length) return [];
   const rows = await sql`
-    select m.group_id, m.position, u.id, u.full_name, u.first_name, u.matricule, u.email, u.phone, u.promotion, u.avatar_path, u.last_seen_at
+    select m.group_id, m.position, u.id, u.full_name, u.first_name, u.matricule, u.email, u.promotion, u.avatar_path, u.last_seen_at
     from work_group_members m join users u on u.id = m.student_id
     where m.group_id in ${sql(groupIds)}
     order by m.position, u.full_name`;

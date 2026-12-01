@@ -35,7 +35,7 @@ import { fmtDateTime, fmtScore, matchesAll } from "@/lib/utils";
 import { ROLE_LABEL, type GroupRole } from "@/lib/groups-shared";
 import { RoleBadge, roleOf } from "@/components/groups/role-badge";
 
-type Member = { id: string; full_name: string; matricule: string | null; email: string | null; phone: string | null; promotion: string | null; avatar_url: string | null; group_id: string };
+type Member = { id: string; full_name: string; matricule: string | null; email: string | null; promotion: string | null; avatar_url: string | null; group_id: string };
 type Group = {
   id: string;
   name: string;
@@ -140,7 +140,7 @@ export default function GroupingPage({ params }: { params: Promise<{ id: string 
               return x ? (x.is_absent ? "ABS" : x.score) : null;
             });
             const sum = notes.reduce<number>((t, v) => t + (typeof v === "number" ? Number(v) : 0), 0);
-            return [g.name, i + 1, r ? ROLE_LABEL[r] : "Membre", m.matricule, m.full_name, m.email, m.phone, m.promotion, ...notes, ...(data.evaluations.length > 1 ? [sum] : [])];
+            return [g.name, i + 1, r ? ROLE_LABEL[r] : "Membre", m.matricule, m.full_name, m.email, m.promotion, ...notes, ...(data.evaluations.length > 1 ? [sum] : [])];
           })
       );
       const wb = buildTable(X, {
@@ -152,7 +152,6 @@ export default function GroupingPage({ params }: { params: Promise<{ id: string 
           "Matricule",
           "Nom complet",
           "E-mail",
-          "Téléphone",
           "Promotion",
           ...data.evaluations.map((e) => `${e.label} /${Number(e.max_score)}`),
           ...(data.evaluations.length > 1 ? [`Total /${data.evaluations.reduce((t, e) => t + Number(e.max_score), 0)}`] : []),

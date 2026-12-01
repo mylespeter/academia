@@ -14,7 +14,6 @@ import {
   Megaphone,
   MoreVertical,
   Pencil,
-  Phone,
   Send,
   Trash2,
   Users2,
@@ -35,7 +34,7 @@ import { invalidateAll } from "@/lib/query-cache";
 import { cn, fmtTime, relTime, toLocalInput } from "@/lib/utils";
 import { ROLE_LABEL, type GroupRole } from "@/lib/groups-shared";
 
-type Member = { id: string; full_name: string; first_name: string; matricule: string | null; email: string | null; phone: string | null; avatar_url: string | null; last_seen_at: string | null };
+type Member = { id: string; full_name: string; first_name: string; matricule: string | null; email: string | null; avatar_url: string | null; last_seen_at: string | null };
 type Meeting = {
   id: string;
   title: string;
@@ -385,11 +384,6 @@ export default function GroupSpacePage({ params }: { params: Promise<{ id: strin
                       {r ? <RoleBadge role={r} /> : <span className="text-xs text-muted">{m.matricule || "Membre"}</span>}
                     </div>
                   </div>
-                  {m.phone && (
-                    <a href={`tel:${m.phone}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg" title={m.phone}>
-                      <Phone className="h-4 w-4" />
-                    </a>
-                  )}
                   {m.email && (
                     <a href={`mailto:${m.email}`} className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg sm:grid" title={m.email}>
                       <Mail className="h-4 w-4" />

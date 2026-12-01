@@ -341,7 +341,7 @@ export function NotificationsBell({ userId, count, onOpenAll }: { userId: string
           </TextButton>
         )}
       </div>
-      <div className="scrollbar-thin max-h-96 overflow-y-auto">
+      <div className="scrollbar-thin max-h-96 overflow-y-auto px-1.5 pb-1.5">
         {!data && loading ? (
           <Loader label="Chargement des notifications…" size="md" className="py-10" />
         ) : data && !data.length ? (
@@ -357,7 +357,7 @@ export function NotificationsBell({ userId, count, onOpenAll }: { userId: string
                   if (!n.read_at) api("/api/notifications", { body: { ids: [n.id] } }).catch(() => {});
                   if (n.link) router.push(n.link);
                 }}
-                className={cn("flex w-full gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover", !n.read_at && "bg-accent-soft/40")}
+                className={cn("mb-1.5 flex w-full gap-3 rounded-xl px-3 py-3 text-left last:mb-0 hover:bg-hover", !n.read_at && "bg-accent-soft/40")}
               >
                 <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-brand-500")} />
                 <span className="min-w-0 flex-1">
