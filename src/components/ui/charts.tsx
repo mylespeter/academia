@@ -294,7 +294,7 @@ export function AreaChart({
 }
 
 /* ─── Anneau (inspiré "Projects Overview") ─── */
-export function Donut({ data, size = 170, center }: { data: { label: string; value: number; color: string }[]; size?: number; center?: React.ReactNode }) {
+export function Donut({ data, size = 170, center, legend = true }: { data: { label: string; value: number; color: string }[]; size?: number; center?: React.ReactNode; legend?: boolean }) {
   const total = data.reduce((a, d) => a + d.value, 0) || 1;
   const r = 40;
   const c = 2 * Math.PI * r;
@@ -325,14 +325,14 @@ export function Donut({ data, size = 170, center }: { data: { label: string; val
         </svg>
         {center && <div className="absolute inset-0 grid place-items-center text-center">{center}</div>}
       </div>
-      <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
+      {legend && <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
         {data.map((d) => (
           <span key={d.label} className="inline-flex items-center gap-1.5 text-muted">
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} />
             {d.label} : <b className="text-fg tabular">{d.value}</b>
           </span>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

@@ -25,7 +25,8 @@ function createSql(): Sql {
     max: Number(process.env.DB_POOL_MAX || (serverless ? 3 : 8)),
     idle_timeout: serverless ? 10 : 20,
     max_lifetime: 60 * 10,
-    connect_timeout: 15,
+    // Coupure : on abandonne vite (puis nouvel essai) plutôt que de bloquer la requête 30 s
+    connect_timeout: serverless ? 8 : 10,
     prepare: false, // compatible avec le pooler transactionnel de Supabase (port 6543)
     transform: { undefined: null },
     types: {
@@ -39,6 +40,31 @@ function createSql(): Sql {
     },
     onnotice: () => {},
   });
+}
+
+const NET_CODES = new Set(["ENOTFOUND", "ECONNREFUSED", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "CONNECT_TIMEOUT", "CONNECTION_CLOSED", "CONNECTION_ENDED", "CONNECTION_DESTROYED", "EPIPE"]);
+
+/** Erreur de réseau entre le serveur et la base (et non une erreur SQL). */
+export function isDbNetworkError(e: unknown) {
+  const x = e as { code?: string; cause?: { code?: string }; message?: string };
+  const code = x?.code || x?.cause?.code;
+  return Boolean((code && NET_CODES.has(code)) || /CONNECT_TIMEOUT|ECONNRESET|ETIMEDOUT/.test(x?.message || ""));
+}
+
+/**
+ * Relance une opération SANS effet de bord (lecture) après une coupure réseau passagère vers la base.
+ * Ne pas utiliser pour une écriture : elle pourrait avoir été faite avant la coupure.
+ */
+export async function withDbRetry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= tries || !isDbNetworkError(e)) throw e;
+      console.warn(`[db] coupure réseau vers la base (${(e as { code?: string }).code ?? "?"}), nouvel essai ${i}/${tries - 1}`);
+      await new Promise((r) => setTimeout(r, 300 * i));
+    }
+  }
 }
 
 /** Connexion créée au premier usage (et non à l'import : le build Vercel n'a pas besoin de la base). */
@@ -144,7 +170,7 @@ async function seedAdmin() {
 /** À appeler avant toute requête : crée/migre le schéma une seule fois par processus. */
 export function ensureSchema(): Promise<void> {
   if (!g.__schemaReady) {
-    g.__schemaReady = runSchema().catch((e) => {
+    g.__schemaReady = withDbRetry(runSchema).catch((e) => {
       g.__schemaReady = undefined;
       throw e;
     });

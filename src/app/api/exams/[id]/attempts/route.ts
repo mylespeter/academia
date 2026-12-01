@@ -13,7 +13,7 @@ export const GET = route(async (_req, { params, user }) => {
   for (const x of expired) await enforceDeadline(x as never);
   const rows = await sql`
     select a.id, a.attempt_no, a.status, a.started_at, a.submitted_at, a.deadline_at, a.score, a.max_score, a.auto_score, a.manual_score,
-           a.violations, a.submit_reason, a.graded_at,
+           a.violations, a.submit_reason, a.late_seconds, a.last_sync_at, a.graded_at,
            u.id as student_id, u.full_name, u.matricule, u.email, u.avatar_path, u.last_seen_at,
            (select count(*)::int from exam_answers x where x.attempt_id = a.id and (x.answer is not null or x.file_path is not null)) as answered,
            (select count(*)::int from attempt_events ev where ev.attempt_id = a.id and ev.snapshot_path is not null) as snapshots

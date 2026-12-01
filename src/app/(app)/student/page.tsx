@@ -7,6 +7,7 @@ import { Tabs, useTabState } from "@/components/ui/tabs";
 import { Badge, Loader, LoadingValue } from "@/components/ui/feedback";
 import { useQuery } from "@/hooks/use-query";
 import { useUser } from "@/components/shell/app-shell";
+import { AppsDashboardCard, MyGroupsCard } from "@/components/groups/widgets";
 import { countdown, fmtDateTime, fmtScore, pct, relTime, scoreTone, cn } from "@/lib/utils";
 
 type Summary = {
@@ -98,6 +99,12 @@ export default function StudentHome() {
             <p className="mt-1 truncate text-xs text-muted">{data ? a.desc : "Chargement…"}</p>
           </Link>
         ))}
+      </div>
+
+      {/* Groupes de travail et applications (masqués s'il n'y en a pas) */}
+      <div className="grid gap-6 empty:hidden lg:grid-cols-2">
+        <MyGroupsCard />
+        <AppsDashboardCard />
       </div>
 
       <div>

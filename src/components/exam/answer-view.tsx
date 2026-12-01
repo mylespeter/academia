@@ -36,6 +36,9 @@ export type AttemptPayload = {
   deadline_at: string | null;
   submitted_at: string | null;
   submit_reason: string | null;
+  late_seconds?: number | null;
+  awaiting_copy?: boolean;
+  last_sync_at?: string | null;
   violations: number;
   server_now: string;
   questions: AttemptQuestion[];
@@ -58,7 +61,7 @@ export function QuestionAttachment({ q }: { q: AttemptQuestion }) {
     // eslint-disable-next-line @next/next/no-img-element
     <img src={q.attachment_url} alt="" className="mt-3 max-h-80 rounded-xl border border-line object-contain" />
   ) : (
-    <FileChip name={q.attachment_name || "Pièce jointe"} href={q.attachment_url} className="mt-3 w-fit min-w-[240px]" trailing={<Download className="h-4 w-4 shrink-0 text-faint" />} />
+    <FileChip name={q.attachment_name || "Pièce jointe"} href={q.attachment_url} className="mt-3 w-fit max-w-full sm:min-w-[240px]" trailing={<Download className="h-4 w-4 shrink-0 text-faint" />} />
   );
 }
 
@@ -103,7 +106,7 @@ export function AnswerView({ q }: { q: AttemptQuestion }) {
   }
   if (q.type === "file")
     return q.file_name ? (
-      <FileChip name={q.file_name} href={q.file_url} className="w-fit min-w-[240px]" trailing={<Download className="h-4 w-4 shrink-0 text-faint" />} />
+      <FileChip name={q.file_name} href={q.file_url} className="w-fit max-w-full sm:min-w-[240px]" trailing={<Download className="h-4 w-4 shrink-0 text-faint" />} />
     ) : (
       <p className="text-sm italic text-faint">Aucun fichier déposé</p>
     );

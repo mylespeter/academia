@@ -61,6 +61,10 @@ const RULES: { key: keyof Settings; label: string }[] = [
   { key: "lock_navigation", label: "Pas de retour aux questions précédentes" },
 ];
 
+/** Copie de secours toutes les 2 min 30 (+ 0 à 60 s selon l'étudiant). */
+const BACKUP_MS = 150_000;
+const VIOLATIONS = new Set(["copy", "cut", "paste", "context_menu", "tab_switch", "blur", "resize", "fullscreen_exit", "shortcut", "devtools", "print", "camera_lost", "camera_denied"]);
+
 export function TakeExam({ attemptId, studentName }: { attemptId: string; studentName: string }) {
   const toast = useToast();
   const router = useRouter();
@@ -82,7 +86,7 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
   const [queuedSubmit, setQueuedSubmit] = useState<null | "submit" | "timeout">(null);
   const offset = useRef(0);
   const pending = useRef<Record<string, unknown>>({});
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submittingRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const finished = useRef(false);
@@ -120,135 +124,141 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
   }, [load]);
 
   const settings: Settings = (data?.settings as Settings) || {};
+  const settingsRef = useRef<Settings>(settings);
+  settingsRef.current = settings;
   const inProgress = data?.status === "in_progress";
   const deadline = data?.deadline_at ? new Date(data.deadline_at).getTime() : null;
   const remaining = deadline ? Math.max(0, deadline - (now + offset.current)) : null;
 
-  /* ───────── Sauvegarde automatique (résiste aux coupures réseau) ─────────
-   * Chaque réponse est d'abord écrite sur l'appareil (localStorage), puis envoyée.
-   * En cas d'échec, elle reste en file et part dès que la connexion revient.
-   * Les infractions et le dépôt de la copie suivent le même principe.
+  /* ───────── Test « d'abord dans le navigateur » ─────────
+   * Tout se passe sur l'appareil : chaque réponse et chaque événement de surveillance est écrit
+   * dans le navigateur (localStorage), sans appel au serveur.
+   *  - Copie de secours : une seule requête toutes les ~2 min 30 (réponses modifiées + journal),
+   *    pour ne rien perdre si l'appareil tombe en panne et pouvoir reprendre ailleurs.
+   *  - Dépôt : une seule requête avec la copie complète.
+   * Sans réseau, rien n'est perdu : les envois repartent dès le retour de la connexion.
+   * 700 étudiants pendant 1 h ≈ 15 000 requêtes au lieu de ~200 000.
    */
   const inFlight = useRef(false);
-  /** Moment de la plus ancienne réponse pas encore envoyée (0 = rien en attente). */
-  const firstPendingAt = useRef(0);
+  const lastBackup = useRef(Date.now());
+  /** Décalage propre à chaque étudiant : les copies de secours de toute la salle ne partent pas en même temps. */
+  const jitter = useRef(Math.floor(Math.random() * 60_000));
   const localKey = `attempt:${attemptId}`;
   const submitKey = `attempt:${attemptId}:submit`;
-  const eventQueue = useRef<{ type: string; detail?: unknown }[]>([]);
+  const eventsKey = `attempt:${attemptId}:events`;
+  const eventQueue = useRef<{ type: string; detail?: unknown; at: number }[]>([]);
+  const answersRef = useRef<Record<string, unknown>>({});
+  answersRef.current = answers;
 
-  const forgetLocal = useCallback(
-    (sent: [string, unknown][]) => {
-      try {
-        const local = JSON.parse(localStorage.getItem(localKey) || "{}");
-        for (const [k, v] of sent) if (JSON.stringify(local[k]) === JSON.stringify(v)) delete local[k];
-        if (Object.keys(local).length) localStorage.setItem(localKey, JSON.stringify(local));
-        else localStorage.removeItem(localKey);
-      } catch {
-        /* ignore */
-      }
-    },
-    [localKey]
-  );
+  const persistEvents = useCallback(() => {
+    try {
+      if (eventQueue.current.length) localStorage.setItem(eventsKey, JSON.stringify(eventQueue.current));
+      else localStorage.removeItem(eventsKey);
+    } catch {
+      /* ignore */
+    }
+  }, [eventsKey]);
 
-  const flush = useCallback(async () => {
-    if (inFlight.current) return false;
+  // Reprise du journal resté sur l'appareil (page rechargée)
+  useEffect(() => {
+    try {
+      const q = JSON.parse(localStorage.getItem(eventsKey) || "[]");
+      if (Array.isArray(q) && q.length && !eventQueue.current.length) eventQueue.current = q;
+    } catch {
+      /* ignore */
+    }
+  }, [eventsKey]);
+
+  const submitRef = useRef<(reason: "submit" | "timeout" | "violations") => void>(() => {});
+
+  /** Copie de secours : réponses modifiées depuis la dernière copie + journal, en une requête. */
+  const backup = useCallback(async () => {
+    if (inFlight.current || finished.current) return false;
     const entries = Object.entries(pending.current);
-    if (!entries.length) return true;
+    const events = eventQueue.current.slice();
+    if (!entries.length && !events.length) return true;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       setOnline(false);
-      setSaveState("error");
       return false;
     }
     inFlight.current = true;
     pending.current = {};
     setSaveState("saving");
     try {
-      await api(`/api/attempts/${attemptId}/answer`, {
-        method: "PUT",
+      const r = await api<{ violations: number; auto_submitted: boolean }>(`/api/attempts/${attemptId}/sync`, {
         invalidate: false,
-        body: { answers: entries.map(([question_id, answer]) => ({ question_id, answer: answer ?? null })) },
+        body: { answers: entries.map(([question_id, answer]) => ({ question_id, answer: answer ?? null })), events },
       });
+      eventQueue.current = eventQueue.current.slice(events.length);
+      persistEvents();
+      lastBackup.current = Date.now();
       setSaveState("saved");
       setOnline(true);
-      forgetLocal(entries);
-      firstPendingAt.current = Object.keys(pending.current).length ? Date.now() : 0;
+      setViolations(r.violations);
+      if (r.auto_submitted) {
+        finished.current = true;
+        toast.error("Copie déposée automatiquement", "Nombre maximal d'infractions atteint.");
+        submitRef.current("violations"); // envoie quand même la copie complète
+      }
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        finished.current = true;
-        await load();
-        return false;
-      }
       // Remise en file (sans écraser une saisie plus récente)
       entries.forEach(([k, v]) => {
         if (!(k in pending.current)) pending.current[k] = v;
       });
+      if (e instanceof ApiError && e.status === 409) {
+        // Le serveur a clos la tentative (heure limite) : on lui envoie la copie complète
+        submitRef.current("timeout");
+        return false;
+      }
       setSaveState("error");
       if (!(e instanceof ApiError) || e.status >= 500) setOnline(false);
       return false;
     } finally {
       inFlight.current = false;
     }
-  }, [attemptId, load, forgetLocal]);
-
-  /** Infractions enregistrées hors ligne : renvoyées au retour de la connexion. */
-  const flushEvents = useCallback(async () => {
-    while (eventQueue.current.length) {
-      const ev = eventQueue.current[0];
-      try {
-        await api(`/api/attempts/${attemptId}/events`, { body: ev, invalidate: false });
-        eventQueue.current.shift();
-      } catch {
-        return;
-      }
-    }
-  }, [attemptId]);
+  }, [attemptId, persistEvents, toast]);
 
   const setAnswer = (qid: string, v: unknown) => {
     setAnswers((a) => ({ ...a, [qid]: v }));
     pending.current[qid] = v;
+    setSaveState("idle");
     try {
-      const local = JSON.parse(localStorage.getItem(`attempt:${attemptId}`) || "{}");
-      localStorage.setItem(`attempt:${attemptId}`, JSON.stringify({ ...local, [qid]: v }));
+      const local = JSON.parse(localStorage.getItem(localKey) || "{}");
+      localStorage.setItem(localKey, JSON.stringify({ ...local, [qid]: v }));
     } catch {
       /* ignore */
     }
-    // Regroupement des envois : 2,5 s après la dernière modification (6 s au plus, voir l'intervalle).
-    // La réponse est déjà sauvegardée sur l'appareil : aucun risque de perte.
-    if (!firstPendingAt.current) firstPendingAt.current = Date.now();
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 2500);
   };
 
+  // Horloge + copie de secours périodique
   useEffect(() => {
     if (!inProgress || !started) return;
-    let tick = 0;
     const t = setInterval(() => {
       setNow(Date.now());
-      tick++;
-      // Saisie continue : envoi au plus tard 6 s après la première modification non envoyée.
-      // Hors ligne : nouvel essai toutes les 10 s.
-      const waiting = Object.keys(pending.current).length > 0;
-      const overdue = firstPendingAt.current > 0 && Date.now() - firstPendingAt.current > 6000;
-      if (waiting && (online ? overdue : tick % 10 === 0)) flush();
-      if (eventQueue.current.length && (online || tick % 10 === 0)) flushEvents();
+      const waiting = Object.keys(pending.current).length > 0 || eventQueue.current.length > 0;
+      // Hors ligne : nouvel essai toutes les 30 s
+      const due = Date.now() - lastBackup.current > (online ? BACKUP_MS + jitter.current : 30_000);
+      if (waiting && due) {
+        lastBackup.current = Date.now();
+        backup();
+      }
     }, 1000);
     return () => clearInterval(t);
-  }, [inProgress, started, flush, flushEvents, online]);
+  }, [inProgress, started, backup, online]);
 
-  // État du réseau + envoi de secours à la fermeture de la page
+  // Réseau + copie de secours quand la page se ferme ou passe en arrière-plan (au plus une fois par minute)
   useEffect(() => {
-    const goOnline = () => {
-      setOnline(true);
-      flush();
-      flushEvents();
-    };
+    const goOnline = () => setOnline(true);
     const goOffline = () => setOnline(false);
+    let lastBeacon = 0;
     const beacon = () => {
+      if (finished.current || !navigator.sendBeacon || Date.now() - lastBeacon < 60_000) return;
       const entries = Object.entries(pending.current);
-      if (!entries.length || !navigator.sendBeacon) return;
-      const body = JSON.stringify({ answers: entries.map(([question_id, answer]) => ({ question_id, answer: answer ?? null })) });
-      navigator.sendBeacon(`/api/attempts/${attemptId}/answer`, new Blob([body], { type: "application/json" }));
+      if (!entries.length && !eventQueue.current.length) return;
+      lastBeacon = Date.now();
+      const body = JSON.stringify({ answers: entries.map(([question_id, answer]) => ({ question_id, answer: answer ?? null })), events: eventQueue.current });
+      navigator.sendBeacon(`/api/attempts/${attemptId}/sync`, new Blob([body], { type: "application/json" }));
     };
     const onHide = () => document.visibilityState === "hidden" && beacon();
     window.addEventListener("online", goOnline);
@@ -262,61 +272,71 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
       window.removeEventListener("pagehide", beacon);
       document.removeEventListener("visibilitychange", onHide);
     };
-  }, [attemptId, flush, flushEvents]);
+  }, [attemptId]);
 
-  /* ───────── Journal d'infractions ───────── */
+  /* ───────── Journal d'infractions (compté sur l'appareil, envoyé avec les copies) ───────── */
   const lastEvent = useRef<Record<string, number>>({});
+  const violationsRef = useRef(0);
+  violationsRef.current = violations;
   const report = useCallback(
-    async (type: string, detail?: unknown) => {
+    (type: string, detail?: unknown) => {
       if (finished.current) return;
       const t = Date.now();
       if (lastEvent.current[type] && t - lastEvent.current[type] < 1500) return; // anti-rafale
       lastEvent.current[type] = t;
-      try {
-        const r = await api<{ violations: number; max_violations: number; auto_submitted: boolean }>(`/api/attempts/${attemptId}/events`, { body: { type, detail }, invalidate: false });
-        setViolations(r.violations);
-        if (r.auto_submitted) {
-          finished.current = true;
-          toast.error("Copie déposée automatiquement", "Nombre maximal d'infractions atteint.");
-          load();
-        } else if (r.max_violations && ["copy", "cut", "paste", "context_menu", "tab_switch", "blur", "resize", "fullscreen_exit", "shortcut", "devtools", "print", "camera_lost", "camera_denied"].includes(type)) {
-          toast.warning(`Infraction enregistrée (${r.violations}/${r.max_violations})`, "Au-delà, votre copie sera déposée automatiquement.");
-        }
-      } catch (e) {
-        // Hors ligne : l'infraction est conservée et renvoyée plus tard
-        if (!(e instanceof ApiError) || e.status >= 500) eventQueue.current.push({ type, detail });
+      eventQueue.current.push({ type, detail, at: t });
+      persistEvents();
+      if (!VIOLATIONS.has(type)) return;
+      const n = violationsRef.current + 1;
+      setViolations(n);
+      const max = Number(settingsRef.current.max_violations || 0);
+      if (max > 0 && n >= max) {
+        toast.error("Copie déposée automatiquement", "Nombre maximal d'infractions atteint.");
+        submitRef.current("violations");
+      } else if (max > 0) {
+        toast.warning(`Infraction enregistrée (${n}/${max})`, "Au-delà, votre copie sera déposée automatiquement.");
       }
     },
-    [attemptId, load, toast]
+    [persistEvents, toast]
   );
 
-  /* ───────── Dépôt ───────── */
+  /* ───────── Dépôt : la copie complète en une requête ───────── */
   const submit = useCallback(
-    async (reason: "submit" | "timeout" = "submit") => {
-      if (finished.current && reason === "submit" && !queuedSubmit) return;
+    async (reason: "submit" | "timeout" | "violations" = "submit") => {
+      if (submittingRef.current) return;
+      submittingRef.current = true;
       setSubmitting(true);
-      const saved = await flush();
+      finished.current = true; // plus de copies de secours pendant le dépôt
       try {
-        if (!saved && Object.keys(pending.current).length) throw new Error("offline");
-        await flushEvents();
-        await api(`/api/attempts/${attemptId}/submit`, { body: { reason } });
-        finished.current = true;
+        const all = { ...answersRef.current, ...pending.current };
+        const r = await api<{ already?: boolean; late_seconds?: number | null }>(`/api/attempts/${attemptId}/submit`, {
+          body: {
+            reason,
+            answers: Object.entries(all).map(([question_id, answer]) => ({ question_id, answer: answer ?? null })),
+            events: eventQueue.current,
+          },
+        });
+        pending.current = {};
+        eventQueue.current = [];
         setQueuedSubmit(null);
         try {
           localStorage.removeItem(localKey);
           localStorage.removeItem(submitKey);
+          localStorage.removeItem(eventsKey);
         } catch {
           /* ignore */
         }
+        if (r.late_seconds) toast.warning("Copie reçue en retard", `Elle est arrivée ${Math.ceil(r.late_seconds / 60)} min après l'heure limite. Votre enseignant en est informé.`);
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
         streamRef.current?.getTracks().forEach((t) => t.stop());
         await load();
       } catch (e) {
         if (e instanceof ApiError && e.status < 500 && e.status !== 408) {
+          finished.current = false;
           toast.error(e.message);
         } else {
           // Pas de réseau : le dépôt est mis en attente et sera envoyé automatiquement
-          setQueuedSubmit(reason);
+          setQueuedSubmit(reason === "violations" ? "timeout" : reason);
           setOnline(false);
           try {
             localStorage.setItem(submitKey, reason);
@@ -325,41 +345,49 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
           }
         }
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
         setConfirmOpen(false);
       }
     },
-    [attemptId, flush, flushEvents, load, toast, queuedSubmit, localKey, submitKey]
+    [attemptId, load, toast, localKey, submitKey, eventsKey]
   );
+  submitRef.current = submit;
 
-  // Dépôt en attente : nouvel essai régulier et au retour du réseau
+  // Dépôt en attente : nouvel essai toutes les 15 s (± quelques secondes) et au retour du réseau
   useEffect(() => {
     if (!queuedSubmit) return;
-    const retry = () => !submitting && submit(queuedSubmit);
-    const t = setInterval(retry, 8000);
+    const retry = () => !submittingRef.current && submit(queuedSubmit);
+    const t = setInterval(retry, 15_000 + Math.floor(Math.random() * 5000));
     window.addEventListener("online", retry);
     return () => {
       clearInterval(t);
       window.removeEventListener("online", retry);
     };
-  }, [queuedSubmit, submit, submitting]);
+  }, [queuedSubmit, submit]);
 
-  // Reprise d'un dépôt resté en attente (page rechargée hors ligne)
+  // Reprise d'un dépôt resté en attente (page rechargée hors ligne), ou copie à envoyer
+  // après une clôture par le serveur à l'heure limite
   useEffect(() => {
-    if (!data || data.status !== "in_progress") return;
+    if (!data) return;
     try {
       const r = localStorage.getItem(submitKey) as "submit" | "timeout" | null;
-      if (r) setQueuedSubmit(r);
+      const hasLocal = !!localStorage.getItem(localKey);
+      if (data.status === "in_progress" && r) setQueuedSubmit(r);
+      else if (data.awaiting_copy && (r || hasLocal)) submit("timeout");
     } catch {
       /* ignore */
     }
-  }, [data, submitKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.status, data?.awaiting_copy, submitKey, localKey]);
 
   // Temps écoulé
   useEffect(() => {
     if (started && inProgress && remaining === 0 && !finished.current) {
+      finished.current = true;
       toast.warning("Temps écoulé", "Votre copie est déposée automatiquement.");
-      submit("timeout");
+      // 0 à 20 s au hasard : les 700 copies n'arrivent pas toutes dans la même seconde
+      setTimeout(() => submit("timeout"), Math.floor(Math.random() * 20_000));
     }
   }, [remaining, started, inProgress, submit, toast]);
 
@@ -491,7 +519,10 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
 
   useEffect(() => {
     if (!started || !inProgress || !settings.camera || camState !== "on") return;
-    const every = Math.max(10, settings.camera_interval_sec || 60) * 1000;
+    // Quelques captures seulement (4, à des moments imprévisibles) : chaque capture est un envoi
+    const left = data?.deadline_at ? new Date(data.deadline_at).getTime() - (Date.now() + offset.current) : 3600_000;
+    const span = Math.max(60_000, Math.min(left, 3 * 3600_000));
+    const times = [3000 + Math.random() * 30_000, ...Array.from({ length: 3 }, () => 30_000 + Math.random() * (span - 30_000))];
     const snap = () => {
       const v = videoRef.current;
       if (!v || !v.videoWidth || finished.current) return;
@@ -511,13 +542,9 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
         0.6
       );
     };
-    const first = setTimeout(snap, 3000);
-    const t = setInterval(snap, every);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
-  }, [started, inProgress, settings.camera, settings.camera_interval_sec, camState, attemptId]);
+    const timers = times.map((ms) => setTimeout(snap, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [started, inProgress, settings.camera, camState, attemptId, data?.deadline_at]);
 
   useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
 
@@ -773,14 +800,16 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
                 </>
               ) : saveState === "error" || !online ? (
                 <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                  <CloudOff className="h-3 w-3" /> Hors ligne · {Object.keys(pending.current).length} réponse(s) sur l’appareil
+                  <CloudOff className="h-3 w-3" /> Hors ligne · réponses gardées sur l’appareil
                 </span>
               ) : saveState === "saved" ? (
                 <span className="inline-flex items-center gap-1 text-success-600 dark:text-success-400">
-                  <Check className="h-3 w-3" /> Enregistré
+                  <Check className="h-3 w-3" /> Copie de secours envoyée
                 </span>
               ) : (
-                "Sauvegarde automatique"
+                <span className="inline-flex items-center gap-1">
+                  <Check className="h-3 w-3" /> Enregistré sur l’appareil
+                </span>
               )}
             </div>
           </div>
@@ -820,10 +849,10 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
           <div className="mx-auto flex max-w-6xl items-center gap-2">
             <WifiOff className="h-4 w-4 shrink-0" />
             <span>
-              <b>Connexion perdue.</b> Continuez normalement : vos réponses sont gardées sur cet appareil et seront envoyées automatiquement dès le retour du réseau.
+              <b>Connexion perdue.</b> Continuez normalement : vos réponses sont gardées sur cet appareil et partiront automatiquement dès le retour du réseau.
               Ne fermez pas cette page.
             </span>
-            <button onClick={() => (flush(), flushEvents())} className="ml-auto shrink-0 font-medium underline-offset-2 hover:underline">
+            <button onClick={() => backup()} className="ml-auto shrink-0 font-medium underline-offset-2 hover:underline">
               Réessayer
             </button>
           </div>
@@ -896,7 +925,7 @@ export function TakeExam({ attemptId, studentName }: { attemptId: string; studen
           {visibleQs.map((q) => {
             const i = questions.indexOf(q);
             return (
-              <section key={q.id} id={`q-${q.id}`} className="card scroll-mt-28 p-6 sm:p-7">
+              <section key={q.id} id={`q-${q.id}`} className="card scroll-mt-28 p-4 sm:p-7">
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-xs font-medium text-muted">
                     Question {i + 1} <span className="text-faint">/ {questions.length}</span>
@@ -1131,7 +1160,7 @@ function AnswerInput({
           />
         </label>
         {fileName && (
-          <FileChip name={fileName} className="w-fit min-w-[220px]" trailing={<Check className="h-4 w-4 shrink-0 text-success-600" />} />
+          <FileChip name={fileName} className="w-fit max-w-full sm:min-w-[220px]" trailing={<Check className="h-4 w-4 shrink-0 text-success-600" />} />
         )}
       </div>
     );

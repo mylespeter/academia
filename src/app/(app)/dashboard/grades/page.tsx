@@ -17,8 +17,10 @@ import {
   Plus,
   RotateCcw,
   Search,
+  User,
   UserX,
   Users,
+  Users2,
   X,
 } from "lucide-react";
 import { PageHeader, Card } from "@/components/ui/layout";
@@ -30,12 +32,14 @@ import { useToast } from "@/components/ui/toast";
 import { AssessmentModal } from "@/components/assessment-modal";
 import { useQuery } from "@/hooks/use-query";
 import { useAssessments, useCourses, type UserRow } from "@/hooks/use-data";
-import { onGradesSynced, pendingFor, queueGrade, useGradeQueue } from "@/lib/grade-sync";
+import { onGradesSynced, pendingFor, pendingPartsFor, queueGrade, useGradeQueue } from "@/lib/grade-sync";
+import { GroupGrading } from "@/components/grades/group-grading";
+import { ScoreTip, blockScoreTyping, useBlockTip } from "@/components/grades/warn-bubble";
 import { GradeSyncStatus } from "@/components/grade-sync-status";
 import { cn, fmtScore, fmtTime, normalize, relTime, scoreTone, pct } from "@/lib/utils";
 
 type Student = UserRow;
-type Grade = { student_id: string; score: number | null; is_absent: boolean; comment: string | null; updated_at: string; entered_by_name: string | null; source: string };
+type Grade = { student_id: string; score: number | null; is_absent: boolean; comment: string | null; updated_at: string; entered_by_name: string | null; source: string; parts?: Record<string, number> | null };
 type Hist = {
   id: number;
   assessment_id: string;
@@ -90,7 +94,8 @@ function parseScore(raw: string, max: number): { score: number | null; absent: b
     n = Math.round((Number(frac[1]) / den) * max * 100) / 100;
   } else n = Number(v);
   if (Number.isNaN(n)) return { score: null, absent: false, error: "Saisie invalide" };
-  if (n < 0 || n > max) return { score: null, absent: false, error: `La cote doit être entre 0 et ${max}` };
+  if (n > max) return { score: null, absent: false, error: `Maximum : ${max}` };
+  if (n < 0) return { score: null, absent: false, error: "Pas de cote négative" };
   return { score: Math.round(n * 100) / 100, absent: false };
 }
 
@@ -101,6 +106,9 @@ function GradeEntry() {
   const { data: courses, loading: coursesLoading } = useCourses();
   const [courseId, setCourseId] = useState<string | null>(params.get("course"));
   const [assessmentId, setAssessmentId] = useState<string | null>(params.get("assessment"));
+  /** Individuel : un étudiant à la fois. Groupe : tout un groupe de travail. */
+  const [mode, setMode] = useState<"single" | "group">(params.get("mode") === "group" ? "group" : "single");
+  const [groupingParam, setGroupingParam] = useState<string | null>(params.get("grouping"));
   const { data: assessments, loading: assessmentsLoading, refetch: refetchAssessments } = useAssessments(courseId);
   const { data: students, loading: studentsLoading } = useQuery<Student[]>(courseId ? `/api/courses/${courseId}/students` : null, {
     live: ["courses"],
@@ -117,6 +125,10 @@ function GradeEntry() {
   );
 
   const [newA, setNewA] = useState(false);
+  /** Nouvelle évaluation de groupe (depuis l'onglet Groupe). */
+  const [newGroupEval, setNewGroupEval] = useState<{ groupingId: string; title: string } | null>(null);
+  const onNewEvaluation = useCallback((groupingId: string, title: string) => setNewGroupEval({ groupingId, title }), []);
+  const pickAssessment = useCallback((id: string) => setAssessmentId(id), []);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
   const [selected, setSelected] = useState<Student | null>(null);
@@ -142,22 +154,61 @@ function GradeEntry() {
     const u = new URLSearchParams();
     u.set("course", courseId);
     if (assessmentId) u.set("assessment", assessmentId);
+    if (mode === "group") {
+      u.set("mode", "group");
+      if (groupingParam) u.set("grouping", groupingParam);
+    }
     router.replace(`/dashboard/grades?${u.toString()}`, { scroll: false });
-  }, [courseId, assessmentId, router]);
+  }, [courseId, assessmentId, mode, groupingParam, router]);
 
   const assessment = assessments?.find((a) => a.id === assessmentId) || null;
   const max = Number(assessment?.max_score ?? 10);
+  /** Plusieurs cotations : la cote est la somme (2 cotations ou plus). */
+  const crits = useMemo(() => ((assessment?.criteria?.length ?? 0) >= 2 ? assessment!.criteria! : []), [assessment]);
   // Cotes du serveur + saisies locales pas encore envoyées (la saisie locale gagne)
   const queue = useGradeQueue();
+  const partMap = useMemo(() => {
+    const m = new Map<string, Record<string, number | null>>();
+    for (const g of grades || []) if (g.parts) m.set(g.student_id, { ...g.parts });
+    for (const p of pendingPartsFor(queue, assessmentId).sort((a, b) => a.at - b.at)) {
+      m.set(p.student_id, { ...(m.get(p.student_id) || {}), [p.criterion_id!]: p.score });
+    }
+    return m;
+  }, [grades, queue, assessmentId]);
   const gradeMap = useMemo(() => {
     const m = new Map((grades || []).map((g) => [g.student_id, g]));
+    const now = new Date().toISOString();
+    // Cotations en attente : total recalculé tout de suite
+    for (const p of pendingPartsFor(queue, assessmentId)) {
+      const parts = Object.values(partMap.get(p.student_id) || {}).filter((x): x is number => x !== null && x !== undefined);
+      const prev = m.get(p.student_id);
+      if (!parts.length) m.delete(p.student_id);
+      else m.set(p.student_id, { ...(prev || { comment: null, source: "manual" }), student_id: p.student_id, score: Math.round(parts.reduce((a, b) => a + Number(b), 0) * 100) / 100, is_absent: false, updated_at: now, entered_by_name: "vous" } as Grade);
+    }
     for (const p of pendingFor(queue, assessmentId)) {
       if (p.score === null && !p.is_absent) m.delete(p.student_id);
       else m.set(p.student_id, { student_id: p.student_id, score: p.score, is_absent: p.is_absent, comment: null, updated_at: new Date(p.at).toISOString(), entered_by_name: "vous", source: "manual" });
     }
     return m;
-  }, [grades, queue, assessmentId]);
-  const pendingIds = useMemo(() => new Set(pendingFor(queue, assessmentId).map((p) => p.student_id)), [queue, assessmentId]);
+  }, [grades, queue, assessmentId, partMap]);
+  const pendingIds = useMemo(
+    () => new Set([...pendingFor(queue, assessmentId), ...pendingPartsFor(queue, assessmentId)].map((p) => p.student_id)),
+    [queue, assessmentId]
+  );
+  /** Saisie par cotation de l'étudiant sélectionné. */
+  const [partText, setPartText] = useState<Record<string, string>>({});
+  const partRefs = useRef<(HTMLInputElement | null)[]>([]);
+  /** Infobulle : pourquoi une frappe est refusée (cote trop grande, lettre…). */
+  const [tip, flash] = useBlockTip();
+  const [tipAt, setTipAt] = useState<number>(-1);
+  const tipRef = useRef<HTMLInputElement | null>(null);
+  // Saisie refusée à la validation (ex. « 25/20 ») : simple infobulle sur la case, pas de message
+  useEffect(() => {
+    if (!err) return;
+    tipRef.current = (document.activeElement as HTMLInputElement | null) ?? scoreRef.current;
+    setTipAt((n) => n + 100);
+    flash(err);
+  }, [err, flash]);
   useEffect(() => onGradesSynced(() => refetchHistory()), [refetchHistory]);
   const sorted = useMemo(() => [...(students || [])].sort((a, b) => a.full_name.localeCompare(b.full_name, "fr")), [students]);
   const missing = sorted.filter((s) => !gradeMap.has(s.id));
@@ -182,14 +233,17 @@ function GradeEntry() {
       setSelected(s);
       const g = gradeMap.get(s.id);
       setScoreText(g ? (g.is_absent ? "abs" : String(g.score ?? "")) : "");
+      const parts = partMap.get(s.id) || {};
+      setPartText(Object.fromEntries(crits.map((c) => [c.id, g?.is_absent ? "abs" : parts[c.id] != null ? String(parts[c.id]) : ""])));
       setErr(null);
       setQ("");
       requestAnimationFrame(() => {
-        scoreRef.current?.focus();
-        scoreRef.current?.select();
+        const el = crits.length ? partRefs.current[0] : scoreRef.current;
+        el?.focus();
+        el?.select();
       });
     },
-    [gradeMap]
+    [gradeMap, partMap, crits]
   );
 
   const backToSearch = () => {
@@ -206,8 +260,48 @@ function GradeEntry() {
     return true;
   };
 
+  /** Plusieurs cotations : chaque cotation modifiée part dans la file ; « abs » marque l'évaluation entière. */
+  const saveParts = () => {
+    if (!selected || !assessment) return;
+    const g = gradeMap.get(selected.id) ?? null;
+    const parts = partMap.get(selected.id) || {};
+    const texts = crits.map((c) => (partText[c.id] ?? "").trim());
+    if (texts.some((t) => ["a", "abs", "absent", "x"].includes(t.toLowerCase()))) {
+      queueGrade({ assessment_id: assessment.id, student_id: selected.id, score: null, is_absent: true, label: `${selected.full_name} · ${assessment.label}` });
+      setLast({ student: selected, prev: g, next: { score: null, absent: true }, at: Date.now() });
+      return afterSave();
+    }
+    const parsed = crits.map((c, i) => ({ c, p: parseScore(texts[i], Number(c.max_score)) }));
+    const bad = parsed.findIndex((x) => x.p.error);
+    if (bad >= 0) {
+      setErr(`${parsed[bad].c.label} : ${parsed[bad].p.error}`);
+      partRefs.current[bad]?.select();
+      return;
+    }
+    let total = 0;
+    let any = false;
+    for (const { c, p } of parsed) {
+      const before = g?.is_absent ? null : parts[c.id] ?? null;
+      if (p.score !== null) (total += p.score), (any = true);
+      if (p.score === before && !g?.is_absent) continue;
+      queueGrade({ assessment_id: assessment.id, criterion_id: c.id, student_id: selected.id, score: p.score, is_absent: false, label: `${selected.full_name} · ${assessment.label} · ${c.label}` });
+    }
+    setLast({ student: selected, prev: g, next: { score: any ? Math.round(total * 100) / 100 : null, absent: false }, at: Date.now() });
+    afterSave();
+  };
+
+  const afterSave = () => {
+    if (sequential && selected) {
+      const idx = sorted.findIndex((s) => s.id === selected.id);
+      const next = sorted.slice(idx + 1).find((s) => !gradeMap.has(s.id) && s.id !== selected.id);
+      if (next) return pick(next);
+    }
+    backToSearch();
+  };
+
   const save = () => {
     if (!selected || !assessment) return;
+    if (crits.length) return saveParts();
     const p = parseScore(scoreText, max);
     if (p.error) {
       setErr(p.error);
@@ -227,12 +321,17 @@ function GradeEntry() {
 
   const undo = useCallback(() => {
     if (!last) return;
+    if (crits.length) {
+      toast.info("Annulation indisponible", "Avec plusieurs cotations, rouvrez l'étudiant pour corriger.");
+      setLast(null);
+      return;
+    }
     const prev = last.prev;
     const ok = persist(last.student, prev ? { score: prev.score, absent: prev.is_absent } : { score: null, absent: false });
     if (ok) toast.info("Saisie annulée", last.student.full_name);
     setLast(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [last, gradeMap]);
+  }, [last, gradeMap, crits]);
 
   // Raccourcis globaux : "/" → recherche, Ctrl+Z → annuler la dernière saisie
   useEffect(() => {
@@ -307,6 +406,7 @@ function GradeEntry() {
               ))}
             </Select>
           </div>
+          {mode !== "group" && (
           <div className="min-w-0 flex-1">
             <label className="mb-1.5 block text-xs font-medium text-muted">Évaluation</label>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -321,6 +421,7 @@ function GradeEntry() {
                 >
                   <span className="h-2 w-2 rounded-full" style={{ background: a.category_color }} />
                   {a.label}
+                  {a.grouping_id && <Users2 className="h-3.5 w-3.5 opacity-70" aria-label="Évaluation de groupe" />}
                   <span className={cn("text-xs", a.id === assessmentId ? "opacity-70" : "text-muted")}>/{a.max_score}</span>
                 </button>
               ))}
@@ -329,13 +430,14 @@ function GradeEntry() {
               </Button>
             </div>
           </div>
+          )}
         </div>
         {assessment && (
-          <div className="mt-4 flex flex-wrap items-center gap-6 border-t border-line pt-4 text-sm">
-            <div className="flex items-center gap-2">
-              <span className="text-muted">Progression</span>
-              <Progress value={students?.length ? (graded / students.length) * 100 : 0} tone={missing.length ? "blue" : "green"} className="w-40" />
-              <b className="tabular">
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-4 text-sm">
+            <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+              <span className="shrink-0 whitespace-nowrap text-muted">Progression</span>
+              <Progress value={students?.length ? (graded / students.length) * 100 : 0} tone={missing.length ? "blue" : "green"} className="min-w-16 flex-1 sm:w-40 sm:flex-none" />
+              <b className="shrink-0 whitespace-nowrap tabular">
                 <LoadingValue loading={!students || (!!assessmentId && !grades)} size="xs">
                   {graded}/{students?.length ?? 0}
                 </LoadingValue>
@@ -346,12 +448,25 @@ function GradeEntry() {
               <b className={cn("tabular", scoreTone(pct(avg, max)))}>{avg != null ? `${fmtScore(avg)} / ${max}` : "—"}</b>
             </div>
             <div>{assessment.is_published ? <Badge tone="green" dot>Visible par les étudiants</Badge> : <Badge tone="gray" dot>Masquée aux étudiants</Badge>}</div>
-            <div className="ml-auto">
+            <div className="w-full sm:ml-auto sm:w-auto">
               <Switch size="sm" checked={sequential} onChange={setSequential} label={<span className="text-[13px]">Mode séquentiel (enchaîner les manquants)</span>} />
             </div>
           </div>
         )}
       </Card>
+
+      {!!courses?.length && courseId && (
+        <div className="mb-4">
+          <Tabs
+            value={mode}
+            onChange={setMode}
+            items={[
+              { value: "single", label: "Individuel", icon: <User className="h-4 w-4" /> },
+              { value: "group", label: "Groupe", icon: <Users2 className="h-4 w-4" /> },
+            ]}
+          />
+        </div>
+      )}
 
       {(coursesLoading && !courses) || (courseId && assessmentsLoading && !assessments) ? (
         <Loader label="Chargement des cours et évaluations…" className="min-h-[40vh]" />
@@ -359,6 +474,18 @@ function GradeEntry() {
         <Card>
           <EmptyState icon={<Users className="h-5 w-5" />} title="Aucun cours" description="Créez un cours ou demandez à l'administration de vous en assigner un." />
         </Card>
+      ) : !assessment && mode === "group" && courseId ? (
+        <GroupGrading
+          courseId={courseId}
+          assessment={null}
+          assessments={assessments || []}
+          onAssessment={pickAssessment}
+          onNewEvaluation={onNewEvaluation}
+          gradeMap={gradeMap}
+          partMap={partMap}
+          initialGrouping={groupingParam}
+          onGroupingChange={setGroupingParam}
+        />
       ) : !assessment ? (
         <Card>
           <EmptyState
@@ -374,7 +501,21 @@ function GradeEntry() {
         </Card>
       ) : (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_440px]">
-          {/* ───── Panneau de saisie ───── */}
+          <div className="min-w-0 space-y-3">
+          {mode === "group" && courseId ? (
+            <GroupGrading
+              courseId={courseId}
+              assessment={assessment}
+              assessments={assessments || []}
+              onAssessment={pickAssessment}
+              onNewEvaluation={onNewEvaluation}
+              gradeMap={gradeMap}
+              partMap={partMap}
+              initialGrouping={groupingParam}
+              onGroupingChange={setGroupingParam}
+            />
+          ) : (
+          /* ───── Panneau de saisie ───── */
           <Card className="p-5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-faint" />
@@ -447,13 +588,81 @@ function GradeEntry() {
                     <X className="h-5 w-5" />
                   </button>
                 </div>
-                <div className="mt-5 flex items-center gap-3">
+                {crits.length ? (
+                  <div className="mt-5">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {crits.map((c, i) => (
+                        <label key={c.id} className="block">
+                          <span className="mb-1 block truncate text-xs font-medium text-muted">{c.label}</span>
+                          <span className="relative block">
+                            <input
+                              ref={(el) => {
+                                partRefs.current[i] = el;
+                              }}
+                              value={partText[c.id] ?? ""}
+                              inputMode="decimal"
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) => {
+                                const why = blockScoreTyping(e.target.value, Number(c.max_score));
+                                if (why) {
+                                  tipRef.current = partRefs.current[i];
+                                  setTipAt(i);
+                                  return flash(why);
+                                }
+                                setPartText({ ...partText, [c.id]: e.target.value });
+                                setErr(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  // Entrée : cotation suivante, puis enregistrement sur la dernière
+                                  if (i < crits.length - 1) partRefs.current[i + 1]?.focus();
+                                  else save();
+                                }
+                                if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  backToSearch();
+                                }
+                              }}
+                              placeholder="—"
+                              className="h-12 w-full rounded-xl border border-line bg-surface px-4 pr-14 text-xl font-semibold tabular outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
+                            />
+                            <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted">/ {Number(c.max_score)}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex items-center gap-3">
+                      <div className="flex-1 text-sm text-muted">
+                        Total :{" "}
+                        <b className="text-fg tabular">
+                          {(() => {
+                            const xs = crits.map((c) => Number(String(partText[c.id] ?? "").replace(",", "."))).filter((x) => !Number.isNaN(x));
+                            const filled = crits.some((c) => (partText[c.id] ?? "").trim() && !Number.isNaN(Number(String(partText[c.id]).replace(",", "."))));
+                            return filled ? fmtScore(Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100) : "—";
+                          })()}
+                        </b>{" "}
+                        / {max}
+                      </div>
+                      <Button variant="primary" size="lg" onClick={save} icon={<CornerDownLeft className="h-5 w-5" />}>
+                        Valider
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-5 flex items-center gap-3">
                   <div className="relative flex-1">
                     <input
                       ref={scoreRef}
                       value={scoreText}
                       inputMode="decimal"
                       onChange={(e) => {
+                        const why = blockScoreTyping(e.target.value, max);
+                        if (why) {
+                          tipRef.current = scoreRef.current;
+                          setTipAt(-1);
+                          return flash(why);
+                        }
                         setScoreText(e.target.value);
                         setErr(null);
                       }}
@@ -469,7 +678,7 @@ function GradeEntry() {
                       }}
                       placeholder="Cote"
                       aria-invalid={!!err}
-                      className="h-16 w-full rounded-xl border border-line bg-surface px-5 text-3xl font-semibold tabular outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 aria-[invalid=true]:border-red-500"
+                      className="h-16 w-full rounded-xl border border-line bg-surface px-5 text-3xl font-semibold tabular outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 aria-[invalid=true]:border-amber-500"
                     />
                     <span className="absolute right-5 top-1/2 -translate-y-1/2 text-xl text-muted">/ {max}</span>
                   </div>
@@ -477,11 +686,11 @@ function GradeEntry() {
                     Valider
                   </Button>
                 </div>
-                {err ? (
-                  <p className="mt-2 text-sm text-red-600">{err}</p>
-                ) : (
+                )}
+                <ScoreTip key={tipAt} anchor={tipRef} message={tip} />
+                {(
                   <p className="mt-2 text-xs text-muted">
-                    <Kbd>Entrée</Kbd> valider · <Kbd>Échap</Kbd> annuler · « abs » = absent · « 15/20 » converti en /{max} · vide = effacer
+                    <Kbd>Entrée</Kbd> {crits.length ? "cotation suivante / valider" : "valider"} · <Kbd>Échap</Kbd> annuler · « abs » = absent · « 15/20 » converti · vide = effacer
                   </p>
                 )}
               </div>
@@ -520,6 +729,8 @@ function GradeEntry() {
               </div>
             )}
           </Card>
+          )}
+          </div>
 
           {/* ───── Historique / manquants / tous ───── */}
           <Card className="flex max-h-[calc(100vh-180px)] flex-col overflow-hidden">
@@ -597,6 +808,20 @@ function GradeEntry() {
           onClose={() => setNewA(false)}
           courseId={courseId}
           existing={assessments || []}
+          onSaved={(id) => {
+            refetchAssessments();
+            setAssessmentId(id);
+          }}
+        />
+      )}
+      {courseId && (
+        <AssessmentModal
+          open={!!newGroupEval}
+          onClose={() => setNewGroupEval(null)}
+          courseId={courseId}
+          existing={assessments || []}
+          groupingId={newGroupEval?.groupingId}
+          groupingTitle={newGroupEval?.title}
           onSaved={(id) => {
             refetchAssessments();
             setAssessmentId(id);

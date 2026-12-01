@@ -36,6 +36,13 @@ export const assessmentSchema = z.object({
   held_on: nullableStr(20),
   description: nullableStr(2000),
   is_published: z.boolean().optional(),
+  /** Évaluation de groupe : le groupement auquel elle appartient. */
+  grouping_id: z.string().uuid().nullable().optional(),
+  /** Plusieurs cotations (2 ou plus) ; vide = une seule cote. */
+  criteria: z
+    .array(z.object({ id: z.string().uuid().nullable().optional(), label: z.string().trim().min(1).max(80), max_score: z.number().positive().max(10000) }))
+    .max(30)
+    .optional(),
 });
 
 export const antiCheatSchema = z

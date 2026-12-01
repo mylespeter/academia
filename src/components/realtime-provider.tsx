@@ -21,12 +21,17 @@ interface Ctx {
   connected: boolean;
   /** Alias historique de `connected`. */
   enabled: boolean;
+  /**
+   * Étudiants : pas de connexion temps réel (économise le quota Supabase gratuit de 200 connexions).
+   * Les pages se rafraîchissent à chaque navigation et toutes les 5 minutes.
+   */
+  quiet: boolean;
   online: Set<string>;
   people: { id: string; name: string; role: string }[];
   subscribe: (fn: Listener) => () => void;
 }
 
-const RealtimeCtx = createContext<Ctx>({ connected: false, enabled: false, online: new Set(), people: [], subscribe: () => () => {} });
+const RealtimeCtx = createContext<Ctx>({ connected: false, enabled: false, quiet: false, online: new Set(), people: [], subscribe: () => () => {} });
 
 let sb: SupabaseClient | null = null;
 function supabase() {
@@ -106,9 +111,10 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
     };
   }, []);
 
-  // 2. Supabase Realtime (diffusion + présence)
+  // 2. Supabase Realtime (diffusion + présence) — réservé au personnel
+  const quiet = user.role === "student";
   useEffect(() => {
-    if (!client) return;
+    if (!client || quiet) return;
     const channels: RealtimeChannel[] = [];
 
     const bus = client
@@ -132,7 +138,7 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
     return () => {
       channels.forEach((c) => client.removeChannel(c));
     };
-  }, [client, user.id, user.name, user.role]);
+  }, [client, quiet, user.id, user.name, user.role]);
 
   // Plus de battement de cœur : « vu à » est mis à jour par le serveur à chaque appel API
   // (voir getCurrentUser), et la présence en direct passe par Supabase Realtime.
@@ -142,6 +148,7 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
     () => ({
       connected,
       enabled: connected,
+      quiet,
       online,
       people,
       subscribe: (fn) => {
@@ -149,7 +156,7 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
         return () => listeners.current.delete(fn);
       },
     }),
-    [connected, online, people]
+    [connected, quiet, online, people]
   );
 
   return <RealtimeCtx.Provider value={value}>{children}</RealtimeCtx.Provider>;

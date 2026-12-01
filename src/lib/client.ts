@@ -40,7 +40,7 @@ export async function stageFile(file: File, onProgress?: (pct: number) => void) 
     xhr.setRequestHeader("x-upsert", "false");
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new ApiError(xhr.status, "Échec de l'envoi du fichier vers le stockage")));
-    xhr.onerror = () => reject(new ApiError(0, "Connexion perdue pendant l'envoi du fichier"));
+    xhr.onerror = () => reject(new ApiError(503, networkMessage()));
     xhr.send(file);
   });
   return { path: sign.path, name: file.name, type: file.type, size: file.size };
@@ -69,7 +69,13 @@ export async function api<T = unknown>(url: string, opts: Opts = {}): Promise<T>
     init.body = JSON.stringify(opts.body);
     init.headers = { "Content-Type": "application/json" };
   }
-  const res = await fetch(url, init);
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch {
+    // Requête qui n'a pas pu partir ou aboutir : message simple (statut 503 = « réseau », réessayable)
+    throw new ApiError(503, networkMessage());
+  }
   if (res.status === 401 && typeof window !== "undefined" && !url.startsWith("/api/auth")) {
     window.location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
     throw new ApiError(401, "Session expirée");
@@ -77,6 +83,8 @@ export async function api<T = unknown>(url: string, opts: Opts = {}): Promise<T>
   const type = res.headers.get("content-type") || "";
   if (!res.ok) {
     const j = type.includes("json") ? await res.json().catch(() => ({})) : {};
+    // Serveur injoignable, passerelle expirée… : même message simple
+    if (!j.error && [0, 408, 502, 503, 504].includes(res.status)) throw new ApiError(res.status, networkMessage());
     throw new ApiError(res.status, j.error || `Erreur ${res.status}`, j.details);
   }
   if (method !== "GET" && opts.invalidate !== false) invalidateAll();
@@ -84,8 +92,17 @@ export async function api<T = unknown>(url: string, opts: Opts = {}): Promise<T>
   return (await res.blob()) as unknown as T;
 }
 
+/** Message affiché quand la connexion pose problème. */
+export function networkMessage() {
+  return typeof navigator !== "undefined" && navigator.onLine === false
+    ? "Pas de connexion internet. Vérifiez votre connexion puis réessayez."
+    : "Connexion lente ou instable. Réessayez dans un instant.";
+}
+
 export async function download(url: string, fallbackName: string) {
-  const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+  const res = await fetch(url, { credentials: "same-origin", cache: "no-store" }).catch(() => {
+    throw new ApiError(503, networkMessage());
+  });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw new ApiError(res.status, j.error || "Téléchargement impossible");

@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { useQuery } from "@/hooks/use-query";
 import { useUser } from "@/components/shell/app-shell";
 import { useRealtimeCtx } from "@/components/realtime-provider";
+import { AppsDashboardCard, GroupsDashboardCard } from "@/components/groups/widgets";
 import { cn, fmtDateTime, fmtScore, fmtTime, relTime, scoreTone } from "@/lib/utils";
 
 type Dash = {
@@ -152,6 +153,12 @@ export default function Dashboard() {
           },
         ]}
       />
+
+      {/* Groupes de travail et applications */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <GroupsDashboardCard />
+        <AppsDashboardCard manage={me.role === "admin"} />
+      </div>
 
       {/* Onglets : évite une page trop longue */}
       <Tabs

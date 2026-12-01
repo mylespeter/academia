@@ -97,7 +97,7 @@ export async function studentProfile(user: SessionUser, id: string) {
 
   const assessments = cids.length
     ? await sql`
-        select a.id, a.course_id, a.number, a.max_score, a.weight, a.held_on, a.is_published,
+        select a.id, a.course_id, a.category_id, a.number, a.max_score, a.weight, a.held_on, a.is_published,
           coalesce(a.title, gc.name || ' N°' || a.number) as label, gc.code || a.number as short, gc.name as category_name, gc.color as category_color,
           g.score, g.is_absent, g.source, g.updated_at, g.comment
         from assessments a join grade_categories gc on gc.id = a.category_id
@@ -140,6 +140,9 @@ export async function studentProfile(user: SessionUser, id: string) {
     ? await sql`select id, action, entity, entity_id, meta, created_at from activity_log where actor_id = ${id} order by created_at desc limit 50`
     : [];
 
+  // Pondération par type (si le cours en a une)
+  const cw = cids.length ? await sql`select course_id, category_key, percent::float as percent from course_weights where course_id in ${sql(cids)}` : [];
+
   // Synthèse par cours
   const byCourse = courses.map((c) => {
     const list = assessments.filter((a) => a.course_id === c.id);
@@ -155,6 +158,21 @@ export async function studentProfile(user: SessionUser, id: string) {
         wTot += Number(a.weight);
       }
     }
+    // Pondération par type : chaque type compte pour son pourcentage (sur les cotes déjà saisies)
+    const w = cw.filter((x) => x.course_id === c.id);
+    let weightedPct = wTot ? (wSum / wTot) * 100 : null;
+    if (w.length) {
+      let pts = 0;
+      let used = 0;
+      for (const x of w) {
+        const items = list.filter((a) => a.category_id === x.category_key && a.score != null);
+        const mx = items.reduce((t, a) => t + Number(a.max_score), 0);
+        if (!mx) continue;
+        pts += (items.reduce((t, a) => t + Number(a.score), 0) / mx) * Number(x.percent);
+        used += Number(x.percent);
+      }
+      weightedPct = used ? (pts / used) * 100 : null;
+    }
     return {
       ...c,
       assessments: list,
@@ -162,7 +180,7 @@ export async function studentProfile(user: SessionUser, id: string) {
       total,
       max,
       pct: max ? Math.round((total / max) * 1000) / 10 : null,
-      weighted_pct: wTot ? Math.round((wSum / wTot) * 1000) / 10 : null,
+      weighted_pct: weightedPct != null ? Math.round(weightedPct * 10) / 10 : null,
       missing: list.filter((a) => a.score == null && !a.is_absent).length,
       absences: list.filter((a) => a.is_absent).length,
     };

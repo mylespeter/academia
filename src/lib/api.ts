@@ -1,7 +1,7 @@
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { z, ZodError, type ZodTypeAny } from "zod";
-import { ensureSchema, sql } from "./db";
+import { ensureSchema, isDbNetworkError, sql, withDbRetry } from "./db";
 import { getCurrentUser, type SessionUser } from "./auth";
 import type { Role } from "./auth/jwt";
 
@@ -54,10 +54,9 @@ function toResponse(e: unknown) {
     );
   }
   const pg = e as { code?: string; cause?: { code?: string } };
-  const net = pg?.code || pg?.cause?.code;
-  if (net && ["ENOTFOUND", "ECONNREFUSED", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "CONNECT_TIMEOUT", "CONNECTION_CLOSED", "CONNECTION_ENDED"].includes(net)) {
-    console.error("[api] base de données injoignable :", net);
-    return NextResponse.json({ error: "Base de données injoignable. Vérifiez votre connexion internet puis réessayez." }, { status: 503 });
+  if (isDbNetworkError(e)) {
+    console.error("[api] base de données injoignable :", pg?.code || pg?.cause?.code);
+    return NextResponse.json({ error: "Connexion lente ou instable. Réessayez dans un instant." }, { status: 503, headers: { "Retry-After": "3" } });
   }
   if (pg?.code) {
     const msg = pgMessage(e as never);
@@ -90,7 +89,10 @@ export function route(fn: Handler<SessionUser>, roles?: Role[]) {
       if (user.must_change_password && !req.nextUrl.pathname.startsWith("/api/me/password") && !req.nextUrl.pathname.startsWith("/api/auth"))
         throw new HttpError(403, "Vous devez d'abord changer votre mot de passe");
       if (roles && user.role !== "admin" && !roles.includes(user.role)) throw forbidden();
-      const out = await fn(req, { params: (await ctx?.params) ?? {}, user });
+      const params = (await ctx?.params) ?? {};
+      // Lecture : relancée automatiquement après une coupure passagère vers la base
+      const run = () => fn(req, { params, user });
+      const out = req.method === "GET" ? await withDbRetry(run) : await run();
       return out instanceof Response ? out : noStore(NextResponse.json(out ?? { ok: true }));
     } catch (e) {
       return toResponse(e);

@@ -29,7 +29,7 @@ export function useQuery<T>(url: string | null, opts: Options = {}) {
   const [loading, setLoading] = useState(() => Boolean(url) && !(url && cacheGet(url)));
   const ctrl = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { connected } = useRealtimeCtx();
+  const { connected, quiet } = useRealtimeCtx();
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
 
@@ -92,12 +92,13 @@ export function useQuery<T>(url: string | null, opts: Options = {}) {
 
   // Polling de secours
   useEffect(() => {
-    // Temps réel coupé : 30 s. Connecté : simple filet de sécurité toutes les 5 min.
-    const every = opts.poll ?? (opts.live?.length ? (connected ? 300_000 : 30_000) : 0);
+    // Connecté : filet de sécurité toutes les 5 min. Étudiant (sans temps réel) : 5 min aussi,
+    // les données sont rechargées à chaque navigation. Personnel avec temps réel coupé : 30 s.
+    const every = opts.poll ?? (opts.live?.length ? (connected || quiet ? 300_000 : 30_000) : 0);
     if (!every || !url) return;
     const t = setInterval(() => document.visibilityState === "visible" && load(true), every);
     return () => clearInterval(t);
-  }, [opts.poll, opts.live?.length, connected, url, load]);
+  }, [opts.poll, opts.live?.length, connected, quiet, url, load]);
 
   // Retour sur l'onglet, retour arrière depuis le cache du navigateur, reconnexion réseau
   useEffect(() => {

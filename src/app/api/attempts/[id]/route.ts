@@ -65,6 +65,9 @@ export const GET = route(async (_req, { params, user }) => {
     submitted_at: a.submitted_at,
     submit_reason: a.submit_reason,
     violations: a.violations,
+    late_seconds: a.late_seconds ?? null,
+    /** Close par le serveur à l'heure limite : la copie du navigateur peut encore être envoyée. */
+    awaiting_copy: a.status !== "in_progress" && a.submit_reason === "timeout" && !a.client_copy_at,
     server_now: new Date().toISOString(),
     questions: qs,
     attachments,
@@ -77,5 +80,5 @@ export const GET = route(async (_req, { params, user }) => {
   const [student] = await sql`select id, full_name, matricule, email, avatar_path from users where id = ${a.student_id}`;
   const events = await sql`select id, type, detail, snapshot_path, created_at from attempt_events where attempt_id = ${params.id} order by created_at`;
   const ev = await Promise.all(events.map(async (e) => ({ ...e, snapshot_url: e.snapshot_path ? await signedUrl(e.snapshot_path, 3600).catch(() => null) : null })));
-  return { ...base, student, events: ev, auto_score: a.auto_score, manual_score: a.manual_score, ip: a.ip, user_agent: a.user_agent };
+  return { ...base, student, events: ev, last_sync_at: a.last_sync_at ?? null, auto_score: a.auto_score, manual_score: a.manual_score, ip: a.ip, user_agent: a.user_agent };
 });

@@ -124,7 +124,7 @@ export function UploadModal({
           <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="optionnel" />
         </Field>
         {!examId && !personal && courses && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Cours">
               <Select value={course} onChange={(e) => (setCourse(e.target.value), setVisibility(e.target.value ? "course" : "staff"))}>
                 <option value="">— Aucun (général) —</option>

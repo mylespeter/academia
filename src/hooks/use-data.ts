@@ -49,6 +49,11 @@ export interface Assessment {
   graded_count: number;
   avg_score: number | null;
   exam_id: string | null;
+  /** Cotations (2 ou plus) ; vide = une seule cote. */
+  criteria?: { id: string; label: string; max_score: number }[];
+  /** Évaluation de groupe : groupement auquel elle appartient. */
+  grouping_id?: string | null;
+  grouping_title?: string | null;
 }
 
 export interface UserRow {

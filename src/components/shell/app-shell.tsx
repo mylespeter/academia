@@ -199,17 +199,18 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
               <button className="rounded-lg p-1.5 text-muted hover:bg-hover lg:hidden" onClick={() => setMobile(true)}>
                 <Menu className="h-5 w-5" />
               </button>
-              <nav className="flex min-w-0 items-center gap-1.5 text-sm">
-                <span className="hidden truncate text-muted sm:inline">{school.name}</span>
+              {/* Chemin : les parents se raccourcissent, la page actuelle reste entière */}
+              <nav className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+                <span className="hidden min-w-0 shrink truncate text-muted sm:inline">{school.name}</span>
                 {crumbs.map((c, i) => {
                   const href = "/" + crumbs.slice(0, i + 1).join("/");
                   const label = CRUMBS[c] ?? (c.length > 20 ? "Détail" : decodeURIComponent(c));
                   const last = i === crumbs.length - 1;
                   return (
-                    <span key={href} className="flex min-w-0 items-center gap-1.5">
-                      <span className={cn("text-faint", i === 0 && "hidden sm:inline")}>/</span>
+                    <span key={href} className={cn("flex items-center gap-1.5", last ? "shrink-0" : "min-w-0 shrink")}>
+                      <span className={cn("shrink-0 text-faint", i === 0 && "hidden sm:inline")}>/</span>
                       {last ? (
-                        <span className="truncate font-medium">{label}</span>
+                        <span className="whitespace-nowrap font-medium">{label}</span>
                       ) : (
                         <Link href={href} className="truncate text-muted hover:text-fg">
                           {label}
@@ -232,6 +233,10 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
                 )}
                 <ThemeToggle />
                 <NotificationsBell userId={user.id} count={counts?.notifications ?? 0} onOpenAll={() => router.push("/notifications")} />
+                {/* Mobile : photo de profil seule, à droite */}
+                <Link href="/profile" className="ml-1 shrink-0 rounded-full lg:hidden" title="Mon profil" aria-label="Mon profil">
+                  <Avatar name={user.full_name} src={user.avatar_url} size={30} />
+                </Link>
               </div>
             </header>
             <div id="app-scroll" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
@@ -313,7 +318,7 @@ export function NotificationsBell({ userId, count, onOpenAll }: { userId: string
         <button onClick={toggle} className="relative grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg" title="Notifications">
           <Bell className="h-[18px] w-[18px]" />
           {count > 0 && (
-            <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
+            <span className="absolute right-0.5 top-0.5 grid aspect-square h-[18px] w-[18px] place-items-center rounded-full bg-red-500 text-[9px] font-bold leading-none text-white ring-2 ring-surface tabular">
               {count > 9 ? "9+" : count}
             </span>
           )}

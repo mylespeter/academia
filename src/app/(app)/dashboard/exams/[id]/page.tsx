@@ -73,6 +73,7 @@ type AttemptRow = {
   max_score: number | null;
   violations: number;
   submit_reason: string | null;
+  late_seconds?: number | null;
   student_id: string;
   full_name: string;
   matricule: string | null;
@@ -616,7 +617,8 @@ function AttemptsTab({ examId }: { examId: string }) {
       cell: (a) =>
         a.submitted_at ? (
           <span className="text-[13px]">
-            {relTime(a.submitted_at)} {a.submit_reason && a.submit_reason !== "submit" && <Badge tone="amber">{a.submit_reason === "timeout" ? "temps écoulé" : "infractions"}</Badge>}
+            {relTime(a.submitted_at)} {a.submit_reason && a.submit_reason !== "submit" && <Badge tone="amber">{a.submit_reason === "timeout" ? "temps écoulé" : "infractions"}</Badge>}{" "}
+            {!!a.late_seconds && <Badge tone="red">retard {Math.ceil(a.late_seconds / 60)} min</Badge>}
           </span>
         ) : (
           <span className="text-faint">—</span>

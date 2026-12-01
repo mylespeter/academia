@@ -10,6 +10,7 @@ import {
   FileText,
   FolderOpen,
   GraduationCap,
+  Handshake,
   Home,
   LayoutDashboard,
   ListChecks,
@@ -53,6 +54,7 @@ export function navFor(role: Role): NavSection[] {
           { href: "/student/exams", label: "Tests & examens", icon: ListChecks },
           { href: "/student/forms", label: "Formulaires", icon: ClipboardList },
           { href: "/student/documents", label: "Documents", icon: FolderOpen },
+          { href: "/student/groups", label: "Mes groupes", icon: Handshake },
         ],
       },
       { title: "Compte", items: [{ href: "/profile", label: "Mon profil", icon: UserCircle2 }] },
@@ -73,6 +75,7 @@ export function navFor(role: Role): NavSection[] {
       title: "Pédagogie",
       items: [
         { href: "/dashboard/students", label: "Étudiants", icon: UsersRound },
+        { href: "/dashboard/groups", label: "Groupes de travail", icon: Handshake },
         { href: "/dashboard/courses", label: "Cours", icon: BookOpen },
         { href: "/dashboard/grades", label: "Saisie des cotes", icon: PenLine, exact: true },
         { href: "/dashboard/grades/sheet", label: "Fiches de cotation", icon: FileSpreadsheet },
@@ -118,4 +121,5 @@ export const CRUMBS: Record<string, string> = {
   calendar: "Calendrier",
   profile: "Profil",
   notifications: "Notifications",
+  groups: "Groupes",
 };

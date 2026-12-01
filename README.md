@@ -117,6 +117,41 @@ src/
 - Saisie des cotes : instantanée, file d'attente sur l'appareil, envoi en arrière-plan par lots, reprise automatique après coupure (indicateur « Tout est synchronisé / Hors ligne »).
 - Tests : réponses et infractions gardées sur l'appareil pendant une coupure, renvoyées au retour du réseau ; dépôt mis en attente s'il n'y a pas de connexion ; envoi de secours à la fermeture de la page. Tolérance serveur de 90 s après l'heure limite.
 
+## Pondération par type d'évaluation (schéma v11)
+
+- Fiche de cotation → « Définir la pondération » : un pourcentage par type (ex. TD & TP 15 %, Interrogation 20 %, Exposés 15 %, Examens 50 %), total = 100 %.
+- Chaque type compte pour (cotes obtenues / maxima du type) × son pourcentage ; total /100, note sur l'échelle et mention en découlent (fiche, export Excel, fiche étudiant).
+- Un type sans évaluation dans la fiche est ignoré et le total est ramené sur les autres.
+- Les cases des évaluations à plusieurs cotations (dont les évaluations de groupe) sont affichées en colonnes séparées, suivies du total de l'évaluation.
+
+## Plusieurs cotations et évaluations de groupe (schéma v9)
+
+- Une évaluation a une seule cote par défaut. Option « Plusieurs cotations » (ex. Rapport /10 + Présentation /5) : la cote de l'évaluation est la somme, le maxima la somme des maxima.
+- Saisie des cotes : un champ par cotation (Entrée passe à la suivante). Onglet « Groupe » : recherche du groupe (nom ou membre), même cote pour tous les membres cochés sur une cotation, ou case par case.
+- La fiche de cotation affiche ces colonnes en lecture seule (la saisie se fait dans « Saisie des cotes »).
+- Évaluations de groupe (schéma v10) : créées depuis la page d'un groupement ou l'onglet « Groupe », avec plusieurs cases de cote (Question 1, Question 2…). Ce sont des évaluations du cours (cote = total des cases). « Cote pour tout le groupe » (activé par défaut) : la cote tapée pour un membre va à tous ; désactivé = membre par membre. La page du groupement affiche les totaux par membre (aussi dans l'export Excel).
+- Groupes : noms par modèle (dont plages `{a-b}{1-4}{a-d}`) ou liste libre, renommables dans l'aperçu ; chef choisi d'un clic.
+
+## Tests « d'abord dans le navigateur » (schéma v8) — offres gratuites
+
+Pour tenir des centaines d'étudiants en même temps sur Vercel Hobby et Supabase gratuit :
+
+- Pendant le test, les réponses et le journal de surveillance restent dans le navigateur (localStorage).
+- Copie de secours : une seule requête toutes les ~2 min 30 (`/api/attempts/[id]/sync`), décalée au hasard selon l'étudiant.
+- Dépôt : une seule requête avec la copie complète (`/api/attempts/[id]/submit`). À la fin du temps, chaque copie part après 0 à 20 s au hasard.
+- Copie arrivée après l'heure limite (réseau coupé) : acceptée, marquée « en retard de X min » chez l'enseignant.
+- Caméra : 4 captures à des moments imprévisibles au lieu d'une par minute.
+- Temps réel réservé au personnel : les étudiants n'ouvrent pas de connexion Supabase Realtime (limite gratuite : 200). Leurs pages se rafraîchissent à chaque navigation et toutes les 5 min.
+- Estimation : 700 étudiants pendant 1 h ≈ 15 000 requêtes (contre ~200 000 avant).
+
+## Groupes de travail (schéma v7, migration automatique)
+
+- **Enseignant / admin** → menu « Groupes de travail » : choisir un cours, la taille des groupes, l'ordre (alphabétique, matricule, hasard), le modèle de nom (`Groupe {n}`, `Groupe {A}`, `Groupe A{n}`, `Groupe a1{a}`, `G{nn}`) et le mode de répartition (à la suite, sauter 1, 2 ou 3 personnes). Aperçu en direct avant création.
+- Le reste est ajouté aux premiers groupes, ou forme un dernier groupe plus petit.
+- Rôles : chef (obligatoire, premier membre par défaut), sous-chef, secrétaire. Déplacement et retrait de membres, export Excel (feuille « Groupes » + feuille « Bureau »).
+- **Espace du groupe** (`/groups/[id]`) : mots du bureau (chef, sous-chef, secrétaire), rencontres convoquées par le chef ou le sous-chef (date, durée, lieu, ordre du jour), réponses des membres (présent / peut-être / absent), appel par le chef ou le secrétaire.
+- **Étudiant** → menu « Mes groupes » et carte sur l'accueil. Notifications et mise à jour en temps réel.
+
 ## Déploiement sur Vercel
 
 1. **Base de données** — dans Supabase → *Connect*, copiez l'URL du **Transaction pooler** (port **6543**) dans `DATABASE_URL`.

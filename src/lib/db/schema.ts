@@ -4,7 +4,7 @@
  * au premier accès à la base : aucune action manuelle dans Supabase.
  * Toutes les instructions sont idempotentes (if not exists / or replace).
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 11;
 
 export const SCHEMA_SQL = /* sql */ `
 -- ═══════════════════════ Fonctions utilitaires ═══════════════════════
@@ -468,6 +468,133 @@ create table if not exists app_state (
   primary key (user_id, app_key)
 );
 
+-- ═══════════════════════ Groupes de travail (v7) ═══════════════════════
+-- Un « groupement » = une répartition des étudiants d'un cours en groupes
+create table if not exists work_groupings (
+  id uuid primary key default gen_random_uuid(),
+  course_id uuid not null references courses(id) on delete cascade,
+  title text not null,
+  description text,
+  group_size int not null check (group_size between 1 and 500),
+  name_pattern text not null default 'Groupe {n}',
+  skip int not null default 0 check (skip between 0 and 50),
+  order_by text not null default 'name' check (order_by in ('name','matricule','random')),
+  remainder text not null default 'spread' check (remainder in ('spread','last')),
+  is_published boolean not null default true,
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists work_groupings_course_idx on work_groupings (course_id);
+
+create table if not exists work_groups (
+  id uuid primary key default gen_random_uuid(),
+  grouping_id uuid not null references work_groupings(id) on delete cascade,
+  name text not null,
+  position int not null default 0,
+  leader_id uuid references users(id) on delete set null,
+  deputy_id uuid references users(id) on delete set null,
+  secretary_id uuid references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists work_groups_grouping_idx on work_groups (grouping_id, position);
+
+create table if not exists work_group_members (
+  group_id uuid not null references work_groups(id) on delete cascade,
+  grouping_id uuid not null references work_groupings(id) on delete cascade,
+  student_id uuid not null references users(id) on delete cascade,
+  position int not null default 0,
+  primary key (group_id, student_id),
+  unique (grouping_id, student_id)
+);
+create index if not exists work_group_members_student_idx on work_group_members (student_id);
+
+-- Mots du bureau (chef, sous-chef, secrétaire) aux membres
+create table if not exists work_group_messages (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references work_groups(id) on delete cascade,
+  author_id uuid references users(id) on delete set null,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists work_group_messages_idx on work_group_messages (group_id, created_at desc);
+
+-- Rencontres convoquées par le chef, avec réponses et appel
+create table if not exists work_group_meetings (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references work_groups(id) on delete cascade,
+  title text not null,
+  starts_at timestamptz not null,
+  duration_minutes int not null default 60 check (duration_minutes between 5 and 1440),
+  location text,
+  note text,
+  status text not null default 'planned' check (status in ('planned','done','cancelled')),
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists work_group_meetings_idx on work_group_meetings (group_id, starts_at);
+
+create table if not exists work_group_attendance (
+  meeting_id uuid not null references work_group_meetings(id) on delete cascade,
+  student_id uuid not null references users(id) on delete cascade,
+  rsvp text check (rsvp in ('yes','no','maybe')),
+  present boolean,
+  updated_at timestamptz not null default now(),
+  primary key (meeting_id, student_id)
+);
+
+-- ═══════════════════════ Tests « d'abord dans le navigateur » (v8) ═══════════════════════
+-- La copie complète arrive au dépôt ; si elle arrive après l'heure limite, elle est acceptée et marquée en retard.
+alter table exam_attempts add column if not exists late_seconds int;
+alter table exam_attempts add column if not exists client_copy_at timestamptz;
+alter table exam_attempts add column if not exists last_sync_at timestamptz;
+
+-- ═══════════════════════ Plusieurs cotations par évaluation (v9) ═══════════════════════
+-- Sans cotation : une seule cote (comportement par défaut). Avec cotations : la cote de l'évaluation
+-- (table grades) est la somme des cotations de l'étudiant, et le maxima la somme des maxima.
+create table if not exists assessment_criteria (
+  id uuid primary key default gen_random_uuid(),
+  assessment_id uuid not null references assessments(id) on delete cascade,
+  label text not null,
+  max_score numeric(8,2) not null check (max_score > 0),
+  position int not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists assessment_criteria_idx on assessment_criteria (assessment_id, position);
+
+create table if not exists grade_parts (
+  criterion_id uuid not null references assessment_criteria(id) on delete cascade,
+  assessment_id uuid not null references assessments(id) on delete cascade,
+  student_id uuid not null references users(id) on delete cascade,
+  score numeric(8,2) not null check (score >= 0),
+  entered_by uuid references users(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  primary key (criterion_id, student_id)
+);
+create index if not exists grade_parts_assessment_idx on grade_parts (assessment_id, student_id);
+
+-- Un groupement peut être créé pour une évaluation précise (évaluation de groupe)
+alter table work_groupings add column if not exists assessment_id uuid references assessments(id) on delete set null;
+create index if not exists work_groupings_assessment_idx on work_groupings (assessment_id);
+
+-- ═══════════════════════ Évaluations de groupe (v10) ═══════════════════════
+-- Un groupement a ses propres évaluations (cases de cote = assessment_criteria) ; elles restent
+-- des évaluations du cours (fiche de cotation, moyennes, cotes des étudiants).
+alter table assessments add column if not exists grouping_id uuid references work_groupings(id) on delete set null;
+create index if not exists assessments_grouping_idx on assessments (grouping_id);
+update assessments a set grouping_id = w.id from work_groupings w where w.assessment_id = a.id and a.grouping_id is null;
+
+-- ═══════════════════════ Pondération par type d'évaluation (v11) ═══════════════════════
+-- Ex. TD & TP 15 %, Interrogation 20 %, Exposés 15 %, Examens 50 % : change le total de la fiche.
+-- category_key = id du type (grade_categories) ou « exam » pour les tests en ligne.
+create table if not exists course_weights (
+  course_id uuid not null references courses(id) on delete cascade,
+  category_key text not null,
+  percent numeric(5,2) not null check (percent >= 0 and percent <= 100),
+  primary key (course_id, category_key)
+);
+
 -- ═══════════════════════ Sécurité : RLS ═══════════════════════
 -- L'app se connecte avec le rôle propriétaire (bypass RLS). On active RLS
 -- sans aucune policy pour que la clé "anon" publique ne puisse RIEN lire
@@ -478,7 +605,8 @@ begin
   foreach t in array array['app_meta','users','sessions','password_resets','settings','courses','course_teachers',
     'enrollments','grade_categories','assessments','grades','grade_history','exams','exam_questions','exam_attempts',
     'exam_answers','attempt_events','forms','form_fields','form_responses','documents','events','notifications','activity_log',
-    'app_access','app_state']
+    'app_access','app_state','work_groupings','work_groups','work_group_members','work_group_messages',
+    'work_group_meetings','work_group_attendance','assessment_criteria','grade_parts','course_weights']
   loop
     execute format('alter table %I enable row level security', t);
   end loop;

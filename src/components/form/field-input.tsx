@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { FileUp, Loader2 } from "lucide-react";
-import { Input, Select, Textarea } from "@/components/ui/form";
+import { AtSign, CalendarDays, FileUp, Hash, Loader2 } from "lucide-react";
+import { Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
@@ -26,7 +26,7 @@ export function FieldInput({ field, value, onChange, formId, disabled }: { field
   const c = field.config || {};
   switch (field.type) {
     case "long_text":
-      return <Textarea disabled={disabled} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} placeholder={c.placeholder} className="min-h-[110px]" />;
+      return <Textarea disabled={disabled} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} placeholder={c.placeholder} className="min-h-[120px] rounded-xl px-3.5 py-3 text-[15px]" />;
     case "single":
     case "multiple": {
       const multi = field.type === "multiple";
@@ -47,12 +47,15 @@ export function FieldInput({ field, value, onChange, formId, disabled }: { field
                     onChange([...n]);
                   } else onChange(on ? null : o.id);
                 }}
-                className={cn("flex items-center gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm transition", on ? "border-brand-500 bg-accent-soft" : "border-line hover:border-brand-300")}
+                className={cn(
+                  "flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-[15px] transition disabled:cursor-not-allowed disabled:opacity-60",
+                  on ? "border-brand-500 bg-accent-soft ring-1 ring-brand-500" : "border-line bg-surface hover:border-brand-300 hover:bg-subtle"
+                )}
               >
                 <span className={cn("grid h-5 w-5 shrink-0 place-items-center border-2 text-[10px] text-white", multi ? "rounded" : "rounded-full", on ? "border-brand-600 bg-brand-600" : "border-line-strong")}>
                   {on && "✓"}
                 </span>
-                {o.label}
+                <span className="min-w-0 break-words">{o.label}</span>
               </button>
             );
           })}
@@ -83,7 +86,7 @@ export function FieldInput({ field, value, onChange, formId, disabled }: { field
                 key={n}
                 disabled={disabled}
                 onClick={() => onChange(n)}
-                className={cn("h-11 w-11 rounded-xl border-2 text-sm font-semibold transition", Number(value) === n ? "border-brand-600 bg-brand-600 text-white" : "border-line hover:border-brand-300")}
+                className={cn("h-11 w-11 rounded-xl border text-sm font-semibold transition", Number(value) === n ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-surface hover:border-brand-300")}
               >
                 {n}
               </button>
@@ -102,7 +105,7 @@ export function FieldInput({ field, value, onChange, formId, disabled }: { field
       const v = value as { path: string; name: string } | null;
       return (
         <div className="flex flex-wrap items-center gap-3">
-          <label className={cn("inline-flex cursor-pointer items-center gap-2 rounded-xl border-2 border-dashed border-line-strong px-4 py-2.5 text-sm hover:border-brand-400", (uploading || disabled) && "pointer-events-none opacity-60")}>
+          <label className={cn("inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line-strong bg-subtle px-4 py-2.5 text-sm font-medium hover:border-brand-400 hover:bg-hover", (uploading || disabled) && "pointer-events-none opacity-60")}>
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
             {v ? "Remplacer" : "Choisir un fichier"}
             <input
@@ -125,22 +128,36 @@ export function FieldInput({ field, value, onChange, formId, disabled }: { field
               }}
             />
           </label>
-          {v && <FileChip name={v.name} href={(v as { url?: string }).url} className="w-fit min-w-[220px]" />}
+          {v && <FileChip name={v.name} href={(v as { url?: string }).url} className="w-fit max-w-full sm:min-w-[220px]" />}
         </div>
       );
     }
-    default:
+    default: {
+      const t = field.type;
       return (
-        <Input
-          disabled={disabled}
-          type={field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "email" ? "email" : "text"}
-          min={c.min}
-          max={c.max}
-          value={(value as string) ?? ""}
-          onChange={(e) => onChange(field.type === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value)}
-          placeholder={c.placeholder}
-          className="max-w-lg"
-        />
+        <div className="relative max-w-md">
+          {(t === "date" || t === "email" || t === "number") && (
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint">
+              {t === "date" ? <CalendarDays className="h-4 w-4" /> : t === "email" ? <AtSign className="h-4 w-4" /> : <Hash className="h-4 w-4" />}
+            </span>
+          )}
+          <input
+            disabled={disabled}
+            type={t === "number" ? "number" : t === "date" ? "date" : t === "email" ? "email" : "text"}
+            inputMode={t === "number" ? "decimal" : undefined}
+            min={c.min}
+            max={c.max}
+            value={(value as string) ?? ""}
+            onChange={(e) => onChange(t === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value)}
+            placeholder={c.placeholder || (t === "email" ? "nom@exemple.com" : t === "short_text" ? "Votre réponse" : undefined)}
+            className={cn(
+              "h-11 w-full appearance-none rounded-xl border border-line bg-surface px-3.5 text-[15px] text-fg outline-none transition placeholder:text-faint focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 disabled:opacity-60",
+              "[color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-50 [&::-webkit-date-and-time-value]:text-left",
+              (t === "date" || t === "email" || t === "number") && "pl-10"
+            )}
+          />
+        </div>
       );
+    }
   }
 }

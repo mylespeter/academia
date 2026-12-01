@@ -16,6 +16,11 @@ export type SheetAssessment = {
   category_color: string;
   label: string;
   short: string;
+  /** Nombre de cotations (≥ 2 : la cote est la somme, saisie dans « Saisie des cotes »). */
+  criteria_count?: number;
+  /** Évaluation de groupe : son groupement. */
+  grouping_id?: string | null;
+  grouping_title?: string | null;
 };
 export type SheetStudent = {
   id: string;
@@ -34,6 +39,11 @@ export type Sheet = {
   assessments: SheetAssessment[];
   students: SheetStudent[];
   grades: SheetGrade[];
+  /** Cases de cote des évaluations à plusieurs cotations (de groupe ou non). */
+  criteria?: { id: string; assessment_id: string; label: string; max_score: number; position: number }[];
+  parts?: { criterion_id: string; assessment_id: string; student_id: string; score: number }[];
+  /** Pondération par type (en %) ; vide = pas de pondération. */
+  weights?: { category_key: string; percent: number }[];
   teachers: { name: string; title: string | null }[];
   /** Échelle de la note pondérée (10 par défaut). */
   scale: number;

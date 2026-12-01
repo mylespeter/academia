@@ -151,7 +151,7 @@ export function QuestionEditor({
               compact
               name={q.attachment_name || "Pièce jointe"}
               href={q.attachment_url}
-              className="w-fit min-w-[200px]"
+              className="w-fit max-w-full sm:min-w-[200px]"
               trailing={
                 <button
                   onClick={(e) => {
@@ -283,7 +283,7 @@ function AcceptedAnswers({ values, onChange }: { values: string[]; onChange: (v:
         ))}
         <input
           placeholder="Ajouter une réponse + Entrée"
-          className="h-8 min-w-[200px] rounded-lg border border-line bg-surface px-2 text-sm outline-none focus:border-brand-500"
+          className="h-8 min-w-0 flex-1 rounded-lg sm:min-w-[200px] sm:flex-none border border-line bg-surface px-2 text-sm outline-none focus:border-brand-500"
           onKeyDown={(e) => {
             const t = e.currentTarget;
             if (e.key === "Enter" && t.value.trim()) {

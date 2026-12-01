@@ -232,6 +232,12 @@ export default function AttemptReview({ params }: { params: Promise<{ id: string
                   <dd className="text-amber-600 dark:text-amber-400">{a.submit_reason === "timeout" ? "Auto · temps écoulé" : "Auto · infractions"}</dd>
                 </div>
               )}
+              {!!a.late_seconds && (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Copie reçue</dt>
+                  <dd className="font-medium text-red-600 dark:text-red-400">en retard de {Math.ceil(a.late_seconds / 60)} min</dd>
+                </div>
+              )}
               {a.ip && (
                 <div className="flex justify-between gap-2">
                   <dt className="text-muted">IP</dt>

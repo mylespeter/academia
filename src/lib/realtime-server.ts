@@ -19,7 +19,8 @@ export type RealtimeScope =
   | "events"
   | "notifications"
   | "settings"
-  | "apps";
+  | "apps"
+  | "groups";
 
 export interface RealtimeSignal {
   scope: RealtimeScope;

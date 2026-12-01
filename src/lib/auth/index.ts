@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
-import { sql, ensureSchema, hashPasswordDb, verifyPasswordDb } from "../db";
+import { sql, ensureSchema, hashPasswordDb, verifyPasswordDb, withDbRetry } from "../db";
 import { publicUrl } from "../storage";
 import { SESSION_COOKIE, SESSION_DAYS, signSession, verifySession, type Role } from "./jwt";
 
@@ -75,7 +75,8 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   await ensureSchema();
   // Une seule requête : vérifie la session ET met à jour « vu à » (au plus toutes les 2 min).
   // Remplace l'ancien battement de cœur /api/presence (1 appel serveur par minute et par utilisateur).
-  const rows = await sql`
+  // Lecture + simple mise à jour de « vu à » : sans risque de relancer après une coupure réseau
+  const rows = await withDbRetry(() => sql`
     with me as (
       select u.id, u.username, u.email, u.matricule, u.role, u.first_name, u.middle_name, u.last_name, u.full_name,
              u.promotion, u.title, u.avatar_path, u.must_change_password, u.last_seen_at
@@ -86,7 +87,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       update users set last_seen_at = now()
       where id = (select id from me) and (last_seen_at is null or last_seen_at < now() - interval '2 minutes')
     )
-    select * from me`;
+    select * from me`);
   const u = rows[0];
   if (!u) return null;
   return {

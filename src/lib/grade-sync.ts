@@ -19,6 +19,8 @@ import { api, ApiError } from "./client";
 
 export interface PendingGrade {
   assessment_id: string;
+  /** Cotation (évaluation à plusieurs cotations) ; absent = la cote de l'évaluation. */
+  criterion_id?: string | null;
   student_id: string;
   score: number | null;
   is_absent: boolean;
@@ -41,7 +43,8 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 const subs = new Set<() => void>();
 const doneListeners = new Set<(assessmentIds: string[]) => void>();
 
-const k = (a: string, s: string) => `${a}:${s}`;
+const k = (a: string, s: string, c?: string | null) => (c ? `${a}:${s}:${c}` : `${a}:${s}`);
+const kOf = (x: PendingGrade) => k(x.assessment_id, x.student_id, x.criterion_id);
 
 function load() {
   if (loaded || typeof window === "undefined") return;
@@ -89,20 +92,24 @@ async function flush() {
   if (!items.length) return;
   set({ syncing: true }, false);
 
-  // Regroupement par évaluation (une requête par évaluation, 200 cotes max)
+  // Regroupement par évaluation et cotation (une requête par lot, 200 cotes max)
   const groups = new Map<string, PendingGrade[]>();
-  for (const it of items) (groups.get(it.assessment_id) || groups.set(it.assessment_id, []).get(it.assessment_id)!).push(it);
+  for (const it of items) {
+    const g = `${it.assessment_id}|${it.criterion_id ?? ""}`;
+    (groups.get(g) || groups.set(g, []).get(g)!).push(it);
+  }
 
   let networkError = false;
   const done: string[] = [];
-  for (const [aid, list] of groups) {
+  for (const [gk, list] of groups) {
+    const [aid, cid] = gk.split("|");
     for (let i = 0; i < list.length; i += 200) {
       const chunk = list.slice(i, i + 200);
       try {
         await api("/api/grades", {
           method: "PUT",
           invalidate: false,
-          body: { assessment_id: aid, entries: chunk.map((x) => ({ student_id: x.student_id, score: x.score, is_absent: x.is_absent })) },
+          body: { assessment_id: aid, criterion_id: cid || undefined, entries: chunk.map((x) => ({ student_id: x.student_id, score: x.score, is_absent: x.is_absent })) },
         });
         removeSent(chunk);
         done.push(aid);
@@ -110,7 +117,7 @@ async function flush() {
         const status = e instanceof ApiError ? e.status : 0;
         if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
           // Rejet définitif : on isole les cotes fautives une par une si le lot contient plusieurs entrées
-          if (chunk.length > 1) await sendOneByOne(aid, chunk);
+          if (chunk.length > 1) await sendOneByOne(aid, cid || undefined, chunk);
           else {
             removeSent(chunk);
             set({ failed: [...state.failed, { ...chunk[0], error: (e as Error).message }].slice(-50) });
@@ -138,10 +145,10 @@ async function flush() {
   }
 }
 
-async function sendOneByOne(aid: string, list: PendingGrade[]) {
+async function sendOneByOne(aid: string, cid: string | undefined, list: PendingGrade[]) {
   for (const x of list) {
     try {
-      await api("/api/grades", { method: "PUT", invalidate: false, body: { assessment_id: aid, entries: [{ student_id: x.student_id, score: x.score, is_absent: x.is_absent }] } });
+      await api("/api/grades", { method: "PUT", invalidate: false, body: { assessment_id: aid, criterion_id: cid, entries: [{ student_id: x.student_id, score: x.score, is_absent: x.is_absent }] } });
       removeSent([x]);
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
@@ -157,8 +164,8 @@ async function sendOneByOne(aid: string, list: PendingGrade[]) {
 function removeSent(sent: PendingGrade[]) {
   const pending = { ...state.pending };
   for (const x of sent) {
-    const cur = pending[k(x.assessment_id, x.student_id)];
-    if (cur && cur.at === x.at) delete pending[k(x.assessment_id, x.student_id)];
+    const cur = pending[kOf(x)];
+    if (cur && cur.at === x.at) delete pending[kOf(x)];
   }
   set({ pending });
 }
@@ -169,7 +176,7 @@ function removeSent(sent: PendingGrade[]) {
 export function queueGrade(g: Omit<PendingGrade, "at">) {
   load();
   const item: PendingGrade = { ...g, at: Date.now() };
-  set({ pending: { ...state.pending, [k(g.assessment_id, g.student_id)]: item } });
+  set({ pending: { ...state.pending, [kOf(item)]: item } });
   // Regroupement : les cotes tapées à la suite partent dans une même requête (affichage déjà instantané)
   flushSoon(state.offline ? 1000 : 2000);
 }
@@ -191,10 +198,16 @@ export function onGradesSynced(fn: (assessmentIds: string[]) => void) {
   };
 }
 
-/** Cotes encore en attente pour une évaluation (à superposer aux données du serveur). */
+/** Cotes encore en attente pour une évaluation (à superposer aux données du serveur). Sans les cotations. */
 export function pendingFor(state: State, assessmentId: string | null) {
   if (!assessmentId) return [] as PendingGrade[];
-  return Object.values(state.pending).filter((p) => p.assessment_id === assessmentId);
+  return Object.values(state.pending).filter((p) => p.assessment_id === assessmentId && !p.criterion_id);
+}
+
+/** Cotations encore en attente pour une évaluation. */
+export function pendingPartsFor(state: State, assessmentId: string | null) {
+  if (!assessmentId) return [] as PendingGrade[];
+  return Object.values(state.pending).filter((p) => p.assessment_id === assessmentId && p.criterion_id);
 }
 
 const subscribe = (f: () => void) => {

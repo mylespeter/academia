@@ -105,9 +105,6 @@ export default function MyGrades() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           {data.map((c) => {
-            const scored = c.items.filter((i) => i.score != null);
-            const total = scored.reduce((sum, i) => sum + Number(i.score), 0);
-            const max = scored.reduce((sum, i) => sum + Number(i.max_score), 0);
             return (
               <Card key={c.id} className="overflow-hidden">
                 <div className="flex items-center gap-4 border-b border-line px-5 py-4">
@@ -116,20 +113,10 @@ export default function MyGrades() {
                     <div className="font-mono text-xs text-muted">{c.code}</div>
                     <div className="truncate font-semibold">{c.name}</div>
                   </div>
-                  {/* Total seulement s'il y a plusieurs cotes (sinon il répète la seule cote de la liste) */}
-                  {scored.length > 1 ? (
-                    <div className="text-right">
-                      <div className="text-[11px] text-muted">Total</div>
-                      <div className="text-lg font-semibold tabular">
-                        {fmtScore(total)}
-                        <span className="text-xs font-normal text-muted"> / {fmtScore(max)}</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <span className="text-xs text-muted">
-                      {c.items.length} évaluation{c.items.length > 1 ? "s" : ""}
-                    </span>
-                  )}
+                  {/* Pas de total : chaque cote est affichée séparément */}
+                  <span className="shrink-0 text-xs text-muted">
+                    {c.items.length} évaluation{c.items.length > 1 ? "s" : ""}
+                  </span>
                 </div>
                 <ul className="divide-y divide-line">
                   {c.items.map((i) => {

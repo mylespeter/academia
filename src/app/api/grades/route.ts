@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, body, bad, assertCourse, notFound } from "@/lib/api";
 import { sql } from "@/lib/db";
-import { saveGrades } from "@/lib/grades";
+import { criteriaOf, saveGrades, saveParts } from "@/lib/grades";
 
 async function courseOf(assessmentId: string) {
   const [a] = await sql`select course_id from assessments where id = ${assessmentId}`;
@@ -16,7 +16,9 @@ export const GET = route(async (req, { user }) => {
   await assertCourse(user, await courseOf(assessmentId));
   return sql`
     select g.student_id, g.score, g.is_absent, g.comment, g.source, g.updated_at,
-           eb.first_name || ' ' || eb.last_name as entered_by_name
+           eb.first_name || ' ' || eb.last_name as entered_by_name,
+           (select jsonb_object_agg(p.criterion_id, p.score) from grade_parts p
+             where p.assessment_id = g.assessment_id and p.student_id = g.student_id) as parts
     from grades g left join users eb on eb.id = g.entered_by
     where g.assessment_id = ${assessmentId}`;
 }, ["teacher"]);
@@ -27,6 +29,8 @@ export const PUT = route(async (req, { user }) => {
     req,
     z.object({
       assessment_id: z.string().uuid(),
+      /** Cotation précise (évaluation à plusieurs cotations). */
+      criterion_id: z.string().uuid().optional(),
       entries: z
         .array(
           z.object({
@@ -43,5 +47,14 @@ export const PUT = route(async (req, { user }) => {
     })
   );
   await assertCourse(user, await courseOf(d.assessment_id));
+  if (d.criterion_id) return saveParts(d.assessment_id, d.criterion_id, d.entries, { by: user.id });
+  // Évaluation à plusieurs cotations : la cote se saisit par cotation (sauf « absent » ou effacer)
+  if (d.entries.some((e) => e.score !== null) && (await criteriaOf(d.assessment_id)).length) {
+    throw bad("Cette évaluation a plusieurs cotations : saisissez la cote de chaque cotation dans « Saisie des cotes ».");
+  }
+  if (d.entries.some((e) => e.score === null && !e.is_absent)) {
+    const cleared = d.entries.filter((e) => e.score === null && !e.is_absent).map((e) => e.student_id);
+    await sql`delete from grade_parts where assessment_id = ${d.assessment_id} and student_id in ${sql(cleared)}`;
+  }
   return saveGrades(d.assessment_id, d.entries, { by: user.id, source: d.source, overwrite: d.overwrite });
 }, ["teacher"]);
