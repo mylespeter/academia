@@ -239,7 +239,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
             items={[
               { value: "overview", label: "Vue d'ensemble", icon: <LayoutDashboard /> },
               { value: "grades", label: "Cotes", icon: <BarChart3 />, count: data.courses.reduce((a, c) => a + c.assessments.filter((x) => x.score != null || x.is_absent).length, 0) },
-              { value: "tests", label: "Tests & examens", icon: <ListChecks />, count: data.attempts.length },
+              { value: "tests", label: "Tests en ligne", icon: <ListChecks />, count: data.attempts.length },
               { value: "history", label: "Historique", icon: <History />, count: data.history.length },
               ...(isAdmin
                 ? [

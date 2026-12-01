@@ -9,7 +9,7 @@ const supabaseHost = (() => {
 })();
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["postgres", "exceljs", "nodemailer", "bcryptjs"],
+  serverExternalPackages: ["postgres", "exceljs", "nodemailer", "bcryptjs", "web-push"],
   images: {
     remotePatterns: supabaseHost ? [{ protocol: "https", hostname: supabaseHost }] : [],
   },

@@ -315,7 +315,7 @@ function SheetPage() {
               <p className="flex items-center gap-1.5 text-xs text-faint">
                 <Laptop className="h-3.5 w-3.5" /> Colonnes « TL » : tests passés sur l&apos;app (meilleure note, lecture seule — la correction se fait dans{" "}
                 <Link href="/dashboard/exams" className="text-accent hover:underline">
-                  Examens & tests
+                  Tests en ligne
                 </Link>
                 ).
               </p>

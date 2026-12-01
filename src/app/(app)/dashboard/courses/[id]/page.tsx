@@ -28,6 +28,7 @@ import { Modal, useConfirm } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { CourseModal } from "@/components/course-modal";
+import { CourseDocuments } from "@/components/course-documents";
 import { AssessmentModal } from "@/components/assessment-modal";
 import { useQuery } from "@/hooks/use-query";
 import { useAssessments, type Assessment, type Course, type UserRow } from "@/hooks/use-data";
@@ -42,7 +43,7 @@ export default function CourseDetail({ params }: { params: Promise<{ id: string 
   const toast = useToast();
   const confirm = useConfirm();
   const isOnline = useIsOnline();
-  const [tab, setTab] = useState<"overview" | "students" | "assessments">("overview");
+  const [tab, setTab] = useState<"overview" | "students" | "assessments" | "documents">("overview");
   const { data: course, refetch: refetchCourse } = useQuery<Course>(`/api/courses/${id}`, { live: ["courses"], when: (s) => !s.ids || s.ids.includes(id) });
   const { data: students, loading: ls, refetch: refetchStudents } = useQuery<Student[]>(`/api/courses/${id}/students`, {
     live: ["courses", "grades"],
@@ -159,8 +160,11 @@ export default function CourseDetail({ params }: { params: Promise<{ id: string 
           { value: "overview", label: "Aperçu" },
           { value: "students", label: "Étudiants", count: students?.length },
           { value: "assessments", label: "Évaluations", count: assessments?.length },
+          { value: "documents", label: "Documents" },
         ]}
       />
+
+      {tab === "documents" && <CourseDocuments courseId={id} />}
 
       {tab === "overview" && (
         <div className="grid gap-6 lg:grid-cols-3">
@@ -224,7 +228,7 @@ export default function CourseDetail({ params }: { params: Promise<{ id: string 
               <CardHeader title="Raccourcis" />
               <div className="grid gap-1 p-2">
                 {[
-                  { href: `/dashboard/exams?course=${id}`, icon: <ListChecks className="h-4 w-4" />, label: "Examens & tests" },
+                  { href: `/dashboard/exams?course=${id}`, icon: <ListChecks className="h-4 w-4" />, label: "Tests en ligne" },
                   { href: `/dashboard/forms?course=${id}`, icon: <ClipboardList className="h-4 w-4" />, label: "Formulaires" },
                   { href: `/dashboard/documents?course=${id}`, icon: <FileText className="h-4 w-4" />, label: "Documents" },
                 ].map((l) => (

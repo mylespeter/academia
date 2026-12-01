@@ -35,7 +35,6 @@ export const POST = route(async (req, { user, params }) => {
     values (${g.id}, ${d.title}, ${at}, ${d.duration_minutes}, ${d.location || null}, ${d.note || null}, ${user.id})
     returning id`;
   // Le convocateur est présent d'office
-  if (user.role === "student") await sql`insert into work_group_attendance (meeting_id, student_id, rsvp) values (${m.id}, ${user.id}, 'yes')`;
   const members = await sql`select student_id from work_group_members where group_id = ${g.id} and student_id <> ${user.id}`;
   await notifyMany(
     members.map((x) => ({

@@ -42,7 +42,7 @@ export const PATCH = route(async (req, { user, params }) => {
   }
 
   if (d.attendance) {
-    if (!a.canCall) throw forbidden("Seuls le chef, le secrétaire et l'enseignant font l'appel");
+    if (!a.canCall) throw forbidden("Seuls le chef, le sous-chef et l'enseignant font l'appel");
     const members = new Set((await sql`select student_id from work_group_members where group_id = ${g.id}`).map((r) => r.student_id as string));
     const rows = d.attendance.filter((x) => members.has(x.student_id)).map((x) => ({ meeting_id: mt.id as string, student_id: x.student_id, present: x.present }));
     if (rows.length) {

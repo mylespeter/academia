@@ -37,7 +37,7 @@ export default function StudentDocuments() {
         </div>
       ),
     },
-    { id: "course", header: "Cours", accessor: (d) => d.course_code || (d.exam_title ? "Examen" : "Général"), filter: "select" },
+    { id: "course", header: "Cours", accessor: (d) => d.course_code || (d.exam_title ? "Test en ligne" : "Général"), filter: "select" },
     { id: "source", header: "Source", accessor: (d) => (d.exam_title ? `Test : ${d.exam_title}` : d.owner_name), filter: "select", cell: (d) => (d.exam_title ? <Badge tone="purple">{d.exam_title}</Badge> : <span>{d.owner_name}</span>) },
     { id: "size", header: "Taille", accessor: (d) => d.size_bytes, align: "right", cell: (d) => fileSize(d.size_bytes) },
     { id: "date", header: "Ajouté le", accessor: (d) => d.created_at, filter: "date", cell: (d) => fmtDate(d.created_at) },

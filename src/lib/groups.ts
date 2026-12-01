@@ -3,6 +3,7 @@ import { sql } from "./db";
 import { canManageCourse, forbidden, notFound } from "./api";
 import { publicUrl } from "./storage";
 import { emit } from "./realtime-server";
+import { pushLater } from "./push";
 import type { SessionUser } from "./auth";
 import type { GroupRole } from "./groups-shared";
 
@@ -35,8 +36,8 @@ export async function groupAccess(user: SessionUser, groupId: string) {
     canPost: manager || role === "leader" || role === "deputy" || role === "secretary",
     /** Convocation des rencontres : chef (et sous-chef) ou enseignant. */
     canMeet: manager || role === "leader" || role === "deputy",
-    /** Appel : chef, secrétaire ou enseignant. */
-    canCall: manager || role === "leader" || role === "secretary",
+    /** Appel (cocher la présence) : chef, sous-chef ou enseignant. */
+    canCall: manager || role === "leader" || role === "deputy",
   };
 }
 
@@ -96,6 +97,13 @@ export async function notifyMany(items: { user_id: string; title: string; body?:
     await sql`insert into notifications ${sql(rows.slice(i, i + 500), "user_id", "type", "title", "body", "link")}`;
   }
   await emit({ scope: "notifications", user_ids: ids });
+  // Push : regroupé par contenu identique (un envoi par message)
+  const byMsg = new Map<string, { ids: string[]; r: (typeof rows)[number] }>();
+  for (const r of rows) {
+    const k = `${r.title}|${r.body}|${r.link}`;
+    (byMsg.get(k) || byMsg.set(k, { ids: [], r }).get(k)!).ids.push(r.user_id);
+  }
+  for (const { ids: u, r } of byMsg.values()) pushLater(u, { title: r.title, body: r.body, url: r.link, tag: r.link ?? r.title });
 }
 
 /** Signal temps réel pour les groupes (les pages concernées se rechargent). */

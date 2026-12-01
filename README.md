@@ -117,6 +117,13 @@ src/
 - Saisie des cotes : instantanée, file d'attente sur l'appareil, envoi en arrière-plan par lots, reprise automatique après coupure (indicateur « Tout est synchronisé / Hors ligne »).
 - Tests : réponses et infractions gardées sur l'appareil pendant une coupure, renvoyées au retour du réseau ; dépôt mis en attente s'il n'y a pas de connexion ; envoi de secours à la fermeture de la page. Tolérance serveur de 90 s après l'heure limite.
 
+## Notifications push (schéma v12)
+
+- Variables Vercel : `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (les mêmes que FPI). Redéployer après les avoir ajoutées.
+- Au premier passage sur le tableau de bord, chaque utilisateur se voit proposer d'activer les notifications sur son appareil (Activer / Plus tard / Non merci). Réglage aussi dans Profil → Informations.
+- Chaque notification de l'app (cotes, tests, documents, groupes…) part aussi en push, après la réponse au navigateur. Les abonnements expirés sont supprimés automatiquement.
+- iPhone : uniquement dans l'app ajoutée à l'écran d'accueil (iOS 16.4+).
+
 ## Pondération par type d'évaluation (schéma v11)
 
 - Fiche de cotation → « Définir la pondération » : un pourcentage par type (ex. TD & TP 15 %, Interrogation 20 %, Exposés 15 %, Examens 50 %), total = 100 %.

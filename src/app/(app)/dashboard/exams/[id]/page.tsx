@@ -533,7 +533,7 @@ function DocumentsTab({ exam, refetch }: { exam: Exam; refetch: () => void }) {
   return (
     <Card>
       <CardHeader
-        title="Documents joints à l'examen"
+        title="Documents joints au test"
         description="Sujets, annexes, données… accessibles aux étudiants pendant le test"
         action={
           <Button size="sm" variant="primary" icon={<Upload className="h-4 w-4" />} onClick={() => setOpen(true)}>

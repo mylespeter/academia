@@ -10,7 +10,7 @@ async function load(id: string) {
   const [e] = await sql`
     select e.*, c.code as course_code, c.name as course_name, c.color as course_color
     from exams e join courses c on c.id = e.course_id where e.id = ${id}`;
-  if (!e) throw notFound("Examen introuvable");
+  if (!e) throw notFound("Test introuvable");
   return e;
 }
 

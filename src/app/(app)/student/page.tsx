@@ -8,6 +8,7 @@ import { Badge, Loader, LoadingValue } from "@/components/ui/feedback";
 import { useQuery } from "@/hooks/use-query";
 import { useUser } from "@/components/shell/app-shell";
 import { AppsDashboardCard, MyGroupsCard } from "@/components/groups/widgets";
+import { PushPrompt } from "@/components/push-prompt";
 import { countdown, fmtDateTime, fmtScore, pct, relTime, scoreTone, cn } from "@/lib/utils";
 
 type Summary = {
@@ -78,6 +79,7 @@ export default function StudentHome() {
 
   return (
     <div className="space-y-8">
+      <PushPrompt />
       <div>
         <p className="text-sm text-muted">{hour < 12 ? "Bonjour" : hour < 18 ? "Bon après-midi" : "Bonsoir"},</p>
         <h1 className="text-3xl font-semibold tracking-tight">{me.first_name} 👋</h1>
@@ -113,7 +115,7 @@ export default function StudentHome() {
             value={tab}
             onChange={setTab}
             items={[
-              { value: "exams", label: "Tests", icon: <ListChecks />, count: data?.exams?.length },
+              { value: "exams", label: "Tests en ligne", icon: <ListChecks />, count: data?.exams?.length },
               { value: "forms", label: "Formulaires", icon: <ClipboardList />, count: data?.forms?.length },
               { value: "grades", label: "Dernières cotes", icon: <BarChart3 />, count: data?.recent_grades?.length },
             ]}

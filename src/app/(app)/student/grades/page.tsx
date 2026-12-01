@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { BarChart3, ChevronRight, Laptop, Users } from "lucide-react";
+import { BarChart3, ChevronRight, Laptop } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui/layout";
 import { Tabs } from "@/components/ui/tabs";
 import { Badge, EmptyState, Loader } from "@/components/ui/feedback";
@@ -73,7 +73,6 @@ export default function MyGrades() {
       exportValue: (r) => (r.is_absent ? "ABS" : r.score ?? ""),
     },
     { id: "max", header: "Maxima", accessor: (r) => Number(r.max_score), filter: "number", align: "right", hidden: true },
-    { id: "avg", header: "Moy. classe", accessor: (r) => r.class_avg, filter: "number", align: "right", cell: (r) => (r.class_avg != null ? fmtScore(r.class_avg) : "—") },
     { id: "date", header: "Date", accessor: (r) => r.held_on || r.updated_at, filter: "date", cell: (r) => fmtDate(r.held_on || r.updated_at) },
   ];
 
@@ -144,11 +143,6 @@ export default function MyGrades() {
                           </div>
                           <div className="flex items-center gap-2 text-xs text-muted">
                             {i.updated_at ? relTime(i.updated_at) : "pas encore coté"}
-                            {i.class_avg != null && (
-                              <span className="inline-flex items-center gap-1">
-                                <Users className="h-3 w-3" /> moy. {fmtScore(i.class_avg)}
-                              </span>
-                            )}
                           </div>
                           {i.comment && <div className="mt-1 text-xs italic text-muted">« {i.comment} »</div>}
                         </div>

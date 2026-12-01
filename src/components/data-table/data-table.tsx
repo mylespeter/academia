@@ -32,6 +32,7 @@ import { Drawer, MenuItem, MenuLabel, MenuSeparator, Popover } from "@/component
 import { EmptyState, Skeleton, Spinner } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/toast";
 import { useLocalStorage, useDebounced } from "@/hooks/use-local-storage";
+import { useOptionalUser } from "@/components/shell/app-shell";
 import { applyAll, fmtExport } from "./logic";
 import { AddFilter, FilterChip, newRule } from "./filters";
 import type { Column, FilterRule, SortRule, ViewState } from "./types";
@@ -72,6 +73,11 @@ export interface DataTableProps<T> {
   header?: ReactNode;
   /** Recherche pré-remplie (ex. depuis la recherche globale). */
   initialSearch?: string;
+  /**
+   * Vue simplifiée : pas de recherche, filtres, colonnes à masquer, personnalisation, export ni sélection ;
+   * liste toujours sur téléphone. Activée par défaut pour les étudiants.
+   */
+  simple?: boolean;
 }
 
 export function DataTable<T>(props: DataTableProps<T>) {
@@ -88,11 +94,15 @@ export function DataTable<T>(props: DataTableProps<T>) {
     renderExpanded,
     quickFilters = [],
     exportName = "export",
-    selectable = true,
+    selectable: selectableProp = true,
     pageSizes = [10, 25, 50, 100, 250],
     defaultPageSize = 25,
   } = props;
   const toast = useToast();
+  const me = useOptionalUser();
+  // Étudiants : interface la plus simple possible
+  const simple = props.simple ?? me?.role === "student";
+  const selectable = selectableProp && !simple;
   const rows = useMemo(() => data ?? [], [data]);
 
   /* ───── Vue persistée ───── */
@@ -112,7 +122,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   // Sur mobile : vue « Liste » par défaut (choix mémorisé séparément du bureau)
   const isMobile = useIsMobile();
   const [mobileView, setMobileView] = useLocalStorage<"table" | "list">(`dt:${id}:mv`, "list");
-  const layout = isMobile ? mobileView : view.view;
+  const layout = isMobile ? (simple ? "list" : mobileView) : simple ? "table" : view.view;
   const setLayout = (v: "table" | "list") => (isMobile ? setMobileView(v) : setView((s) => ({ ...s, view: v })));
   // Réconcilie les colonnes ajoutées/supprimées depuis la dernière visite
   const order = useMemo(() => {
@@ -284,7 +294,19 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <div className="space-y-3">
-      {/* ───────── Barre d'outils ───────── */}
+      {/* ───────── Barre d'outils (absente en vue simplifiée) ───────── */}
+      {simple ? (
+        (props.toolbar || (loading && rows.length > 0)) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {loading && rows.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted" role="status">
+                <Spinner size="xs" /> Actualisation…
+              </span>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-1">{toolbar}</div>
+          </div>
+        )
+      ) : (
       <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
         <div className="flex items-center gap-1">
           {[
@@ -412,8 +434,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
           {toolbar}
         </div>
       </div>
+      )}
 
       {/* ───────── Filtres ───────── */}
+      {!simple && (
       <div className="flex flex-wrap items-center gap-2">
         {chips.map(({ rule, col, ghost }) => (
           <FilterChip
@@ -450,6 +474,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
           {sort.length > 1 && ` · tri multiple (${sort.length})`}
         </span>
       </div>
+      )}
 
       {props.header}
 

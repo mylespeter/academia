@@ -55,7 +55,7 @@ export const POST = route(async (req, { user }) => {
   let effectiveCourse = courseId;
   if (examId) {
     const [e] = await sql`select course_id from exams where id = ${examId}`;
-    if (!e) throw bad("Examen introuvable");
+    if (!e) throw bad("Test introuvable");
     effectiveCourse = e.course_id;
   }
   if (effectiveCourse && !(await canManageCourse(user, effectiveCourse))) throw forbidden("Vous ne gérez pas ce cours");

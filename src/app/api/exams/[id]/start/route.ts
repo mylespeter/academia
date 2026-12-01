@@ -6,7 +6,7 @@ import { emit } from "@/lib/realtime-server";
 /** Démarre (ou reprend) une tentative pour l'étudiant connecté. */
 export const POST = route(async (req, { params, user }) => {
   const [e] = await sql`select * from exams where id = ${params.id}`;
-  if (!e) throw notFound("Examen introuvable");
+  if (!e) throw notFound("Test introuvable");
   const en = await sql`select 1 from enrollments where course_id = ${e.course_id} and student_id = ${user.id}`;
   if (!en.length && user.role !== "admin") throw forbidden("Vous n'êtes pas inscrit à ce cours");
 

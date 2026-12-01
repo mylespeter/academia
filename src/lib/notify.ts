@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "./db";
 import { emit } from "./realtime-server";
+import { pushLater } from "./push";
 
 /** Crée une notification pour chaque utilisateur (sans doublon non lu). */
 export async function notify(userIds: string[], n: { title: string; body?: string; link?: string; type?: string }) {
@@ -23,6 +24,8 @@ export async function notify(userIds: string[], n: { title: string; body?: strin
     await sql`insert into notifications ${sql(rows.slice(i, i + 500), "user_id", "type", "title", "body", "link")}`;
   }
   await emit({ scope: "notifications", user_ids: ids });
+  // Notification push sur les appareils abonnés (envoyée après la réponse)
+  pushLater(ids, { title: n.title, body: n.body, url: n.link, tag: n.link ?? n.title });
 }
 
 /** Identifiants des étudiants inscrits à un cours. */

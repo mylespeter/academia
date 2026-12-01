@@ -7,7 +7,7 @@ import { questionSchema } from "@/lib/schemas";
 /** Remplace l'ensemble des questions (ordre = position dans la liste). */
 export const PUT = route(async (req, { params, user }) => {
   const [e] = await sql`select course_id, status from exams where id = ${params.id}`;
-  if (!e) throw notFound("Examen introuvable");
+  if (!e) throw notFound("Test introuvable");
   await assertCourse(user, e.course_id);
   const { questions } = await body(req, z.object({ questions: z.array(questionSchema).max(300) }));
 

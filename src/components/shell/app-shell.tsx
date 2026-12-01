@@ -44,6 +44,11 @@ export function useUser() {
   return u;
 }
 
+/** Utilisateur connecté s'il y en a un (sans erreur hors de l'AppShell). */
+export function useOptionalUser() {
+  return useContext(UserCtx);
+}
+
 export function AppShell({ user, school, children }: { user: ShellUser; school: { name: string; year: string }; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -397,7 +402,7 @@ function CommandPalette({ open, onClose, role, logout }: { open: boolean; onClos
         ? []
         : [
             { label: "Saisir des cotes", hint: "Action", run: () => router.push("/dashboard/grades") },
-            { label: "Créer un examen", hint: "Action", run: () => router.push("/dashboard/exams?new=1") },
+            { label: "Créer un test en ligne", hint: "Action", run: () => router.push("/dashboard/exams?new=1") },
             { label: "Créer un formulaire", hint: "Action", run: () => router.push("/dashboard/forms?new=1") },
             { label: "Créer un cours", hint: "Action", run: () => router.push("/dashboard/courses?new=1") },
             ...(role === "admin"

@@ -55,7 +55,7 @@ function ExamsPage() {
   const columns: Column<ExamRow>[] = [
     {
       id: "title",
-      header: "Examen / test",
+      header: "Test en ligne",
       icon: <ListChecks />,
       hideable: false,
       minWidth: 260,
@@ -119,7 +119,7 @@ function ExamsPage() {
   return (
     <>
       <PageHeader
-        title="Examens & tests"
+        title="Tests en ligne"
         count={data?.length}
         description="QCM, questions ouvertes, dépôt de fichiers, chronométrage et surveillance anti-triche."
         actions={
@@ -135,7 +135,7 @@ function ExamsPage() {
         columns={columns}
         rowKey={(e) => e.id}
         quickFilters={["course", "status"]}
-        exportName="examens"
+        exportName="tests-en-ligne"
         onRowClick={(e) => {
           navStart();
           router.push(`/dashboard/exams/${e.id}`);

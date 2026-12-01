@@ -12,8 +12,7 @@ export const GET = route(async (_req, { user }) => {
     select c.id as course_id, c.code, c.name as course_name, c.color, c.credits, c.semester,
       a.id as assessment_id, a.number, a.max_score, a.weight, a.held_on,
       coalesce(a.title, gc.name || ' N°' || a.number) as label, gc.name as category_name, gc.code as category_code, gc.color as category_color,
-      g.score, g.is_absent, g.comment, g.updated_at, g.source,
-      (select avg(g2.score)::float from grades g2 where g2.assessment_id = a.id and g2.score is not null) as class_avg
+      g.score, g.is_absent, g.comment, g.updated_at, g.source
     from enrollments e
     join courses c on c.id = e.course_id
     join assessments a on a.course_id = c.id and a.is_published
@@ -25,8 +24,7 @@ export const GET = route(async (_req, { user }) => {
   const exams = await sql`
     select distinct on (x.id)
       c.id as course_id, x.id as exam_id, x.title, x.show_results, x.status as exam_status, x.starts_at, x.ends_at,
-      t.id as attempt_id, t.status as attempt_status, t.score, t.max_score, t.submitted_at, t.graded_at,
-      (select avg(t2.score)::float from exam_attempts t2 where t2.exam_id = x.id and t2.score is not null and t2.status = 'graded') as class_avg
+      t.id as attempt_id, t.status as attempt_status, t.score, t.max_score, t.submitted_at, t.graded_at
     from exam_attempts t
     join exams x on x.id = t.exam_id
     join courses c on c.id = x.course_id
@@ -55,7 +53,7 @@ export const GET = route(async (_req, { user }) => {
       comment: null,
       updated_at: e.graded_at || e.submitted_at,
       source: "exam",
-      class_avg: visible ? e.class_avg : null,
+      class_avg: null,
       /** Statut affiché à l'étudiant quand la note n'est pas visible. */
       state: pending ? "pending_review" : visible ? "graded" : "hidden",
     };

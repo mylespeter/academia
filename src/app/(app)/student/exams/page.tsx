@@ -44,7 +44,7 @@ export default function StudentExams() {
 
   return (
     <>
-      <PageHeader title="Tests & examens" description="Passez vos tests en ligne. Vos réponses sont enregistrées automatiquement." />
+      <PageHeader title="Tests en ligne" description="Passez vos tests sur l’app. Vos réponses sont enregistrées automatiquement." />
       <Tabs
         value={tab}
         onChange={setTab}

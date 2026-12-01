@@ -10,6 +10,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Avatar, Badge, PageLoader, Loader } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/toast";
 import { DocList, UploadModal, type Doc } from "@/components/documents-panel";
+import { PushToggle } from "@/components/push-prompt";
 import { useQuery } from "@/hooks/use-query";
 import { api } from "@/lib/client";
 import { fmtDate, fmtDateTime, ROLE_LABEL } from "@/lib/utils";
@@ -206,6 +207,12 @@ export default function ProfilePage() {
                   Enregistrer
                 </Button>
               </div>
+            </Card>
+          )}
+
+          {tab === "info" && (
+            <Card className="p-5">
+              <PushToggle />
             </Card>
           )}
 

@@ -4,7 +4,7 @@
  * au premier accès à la base : aucune action manuelle dans Supabase.
  * Toutes les instructions sont idempotentes (if not exists / or replace).
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export const SCHEMA_SQL = /* sql */ `
 -- ═══════════════════════ Fonctions utilitaires ═══════════════════════
@@ -595,6 +595,20 @@ create table if not exists course_weights (
   primary key (course_id, category_key)
 );
 
+-- ═══════════════════════ Notifications push (v12) ═══════════════════════
+-- Un abonnement par appareil (navigateur) qui a accepté les notifications.
+create table if not exists push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  user_agent text,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+create index if not exists push_subscriptions_user_idx on push_subscriptions (user_id);
+
 -- ═══════════════════════ Sécurité : RLS ═══════════════════════
 -- L'app se connecte avec le rôle propriétaire (bypass RLS). On active RLS
 -- sans aucune policy pour que la clé "anon" publique ne puisse RIEN lire
@@ -606,7 +620,7 @@ begin
     'enrollments','grade_categories','assessments','grades','grade_history','exams','exam_questions','exam_attempts',
     'exam_answers','attempt_events','forms','form_fields','form_responses','documents','events','notifications','activity_log',
     'app_access','app_state','work_groupings','work_groups','work_group_members','work_group_messages',
-    'work_group_meetings','work_group_attendance','assessment_criteria','grade_parts','course_weights']
+    'work_group_meetings','work_group_attendance','assessment_criteria','grade_parts','course_weights','push_subscriptions']
   loop
     execute format('alter table %I enable row level security', t);
   end loop;

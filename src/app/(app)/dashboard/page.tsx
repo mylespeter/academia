@@ -29,6 +29,7 @@ import { useQuery } from "@/hooks/use-query";
 import { useUser } from "@/components/shell/app-shell";
 import { useRealtimeCtx } from "@/components/realtime-provider";
 import { AppsDashboardCard, GroupsDashboardCard } from "@/components/groups/widgets";
+import { PushPrompt } from "@/components/push-prompt";
 import { cn, fmtDateTime, fmtScore, fmtTime, relTime, scoreTone } from "@/lib/utils";
 
 type Dash = {
@@ -82,6 +83,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
+      <PushPrompt />
       {/* En-tête */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
