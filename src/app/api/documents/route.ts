@@ -49,8 +49,7 @@ export const POST = route(async (req, { user }) => {
   if (!["public", "course", "staff", "private"].includes(visibility)) visibility = "private";
 
   if (user.role === "student") {
-    if (courseId || examId) throw forbidden("Les étudiants ne peuvent déposer que des documents personnels");
-    visibility = "private";
+    throw forbidden("Les étudiants ne peuvent pas ajouter de documents");
   }
   let effectiveCourse = courseId;
   if (examId) {

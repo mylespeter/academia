@@ -44,7 +44,7 @@ type Tab = (typeof TABS)[number];
 export default function ProfilePage() {
   const toast = useToast();
   const { data: me, refetch } = useQuery<Me>("/api/me");
-  const { data: docs, refetch: refetchDocs } = useQuery<Doc[]>("/api/documents?scope=mine", { live: ["documents"] });
+  const { data: docs, refetch: refetchDocs } = useQuery<Doc[]>(me && me.role !== "student" ? "/api/documents?scope=mine" : null, { live: ["documents"] });
   const [tab, setTab] = useTabState<Tab>("info", TABS);
   const [f, setF] = useState({ phone: "", address: "", bio: "", birth_date: "", gender: "" });
   const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
@@ -175,7 +175,8 @@ export default function ProfilePage() {
             items={[
               { value: "info", label: "Informations", icon: <UserRound /> },
               { value: "security", label: "Sécurité", icon: <ShieldCheck /> },
-              { value: "documents", label: "Mes documents", icon: <FileText />, count: docs?.length },
+              // Pas de documents personnels pour les étudiants
+              ...(me.role === "student" ? [] : [{ value: "documents" as const, label: "Mes documents", icon: <FileText />, count: docs?.length }]),
             ]}
           />
 
@@ -244,7 +245,7 @@ export default function ProfilePage() {
             </Card>
           )}
 
-          {tab === "documents" && (
+          {tab === "documents" && me.role !== "student" && (
             <Card>
               <div className="flex items-center justify-between border-b border-line px-5 py-4">
                 <div>
