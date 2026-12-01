@@ -5,6 +5,17 @@ import { availability } from "@/lib/exams";
 
 const NIL = "00000000-0000-0000-0000-000000000000";
 
+/**
+ * Exécute les requêtes par petits groupes (3 à la fois) : plus rapide qu'une à une, mais sans ouvrir
+ * une dizaine de connexions d'un coup vers le pooler (ce qui bloque quand la liaison est lente).
+ * Les requêtes postgres.js ne partent qu'au moment où on les attend.
+ */
+async function waves<const T extends readonly unknown[]>(items: T, size = 3): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  const out: unknown[] = [];
+  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size))));
+  return out as never;
+}
+
 export const GET = route(async (req, { user }) => {
   // ?view=student : l'admin peut ouvrir l'espace étudiant sans recevoir les données admin
   if (user.role === "student" || req.nextUrl.searchParams.get("view") === "student") {
@@ -60,7 +71,7 @@ export const GET = route(async (req, { user }) => {
   const list = ids ? (ids.length ? ids : [NIL]) : null;
   const courseFilter = (col: string) => (list ? sql`and ${sql(col)} in ${sql(list)}` : sql``);
 
-  const [[counts], dist, [pass], activity, perCourse, recent, upcoming, pending, log] = await Promise.all([
+  const [[counts], dist, [pass], activity, perCourse, recent, upcoming, pending, log] = await waves([
     sql`
     select
       (select count(*)::int from users where role = 'student' and is_active) as students,

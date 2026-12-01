@@ -70,8 +70,8 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { data: feat } = useQuery<{ disabled: FeatureKey[] }>("/api/me/features", { live: ["settings"] });
-  const disabled = feat?.disabled ?? initialDisabled;
+  // Liste fournie par le serveur à chaque chargement de page (aucune requête supplémentaire)
+  const disabled = initialDisabled;
   const blocked = featureOfPath(pathname);
   const isBlocked = Boolean(blocked && disabled.includes(blocked));
   // Étudiant : « Applications » n'apparaît que si une application est activée pour sa promotion
