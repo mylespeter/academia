@@ -8,6 +8,7 @@ const PUBLIC_API = ["/api/auth/login", "/api/auth/forgot", "/api/auth/reset", "/
 const RULES: { prefix: string; roles: Role[] }[] = [
   { prefix: "/dashboard/users", roles: ["admin"] },
   { prefix: "/dashboard/settings", roles: ["admin"] },
+  { prefix: "/dashboard/features", roles: ["admin"] },
   { prefix: "/dashboard/apps", roles: ["admin"] },
   { prefix: "/dashboard", roles: ["admin", "teacher"] },
   { prefix: "/student", roles: ["admin", "student"] },

@@ -4,6 +4,8 @@ import { z, ZodError, type ZodTypeAny } from "zod";
 import { ensureSchema, isDbNetworkError, sql, withDbRetry } from "./db";
 import { getCurrentUser, type SessionUser } from "./auth";
 import type { Role } from "./auth/jwt";
+import { featureOfApi } from "./features-shared";
+import { disabledFeatures } from "./features";
 
 export class HttpError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
@@ -89,6 +91,11 @@ export function route(fn: Handler<SessionUser>, roles?: Role[]) {
       if (user.must_change_password && !req.nextUrl.pathname.startsWith("/api/me/password") && !req.nextUrl.pathname.startsWith("/api/auth"))
         throw new HttpError(403, "Vous devez d'abord changer votre mot de passe");
       if (roles && user.role !== "admin" && !roles.includes(user.role)) throw forbidden();
+      // Fonctionnalité désactivée par l'administrateur pour ce rôle / cet utilisateur
+      if (user.role !== "admin") {
+        const feat = featureOfApi(req.nextUrl.pathname);
+        if (feat && (await disabledFeatures(user)).includes(feat)) throw new HttpError(403, "Cette fonctionnalité est désactivée");
+      }
       const params = (await ctx?.params) ?? {};
       // Lecture : relancée automatiquement après une coupure passagère vers la base
       const run = () => fn(req, { params, user });

@@ -12,6 +12,7 @@ import {
   GraduationCap,
   Handshake,
   Home,
+  ToggleRight,
   LayoutDashboard,
   ListChecks,
   PenLine,
@@ -91,6 +92,7 @@ export function navFor(role: Role): NavSection[] {
         { href: "/dashboard/users", label: "Utilisateurs", icon: Users, exact: true },
         { href: "/dashboard/users/import", label: "Importer des comptes", icon: Upload },
         { href: "/dashboard/apps", label: "Accès aux applications", icon: Blocks },
+        { href: "/dashboard/features", label: "Fonctionnalités", icon: ToggleRight },
         { href: "/dashboard/settings", label: "Paramètres", icon: Settings },
       ],
     });
@@ -122,4 +124,5 @@ export const CRUMBS: Record<string, string> = {
   profile: "Profil",
   notifications: "Notifications",
   groups: "Groupes",
+  features: "Fonctionnalités",
 };

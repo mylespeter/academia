@@ -8,6 +8,7 @@ import { Loader } from "@/components/ui/feedback";
 import { AppIcon } from "@/components/apps/app-icon";
 import { RoleBadge } from "@/components/groups/role-badge";
 import { useQuery } from "@/hooks/use-query";
+import { useFeature } from "@/components/shell/app-shell";
 import { fmtDateTime, relTime } from "@/lib/utils";
 import type { GroupRole } from "@/lib/groups-shared";
 
@@ -58,8 +59,9 @@ export function MyGroupRow({ g }: { g: MyGroup }) {
 
 /** Tableau de bord étudiant : mes groupes de travail. */
 export function MyGroupsCard({ limit = 4 }: { limit?: number }) {
-  const { data } = useQuery<MyGroup[]>("/api/groups?mine=1", { live: ["groups"] });
-  if (data && !data.length) return null;
+  const on = useFeature("groups");
+  const { data } = useQuery<MyGroup[]>(on ? "/api/groups?mine=1" : null, { live: ["groups"] });
+  if (!on || (data && !data.length)) return null;
   return (
     <Card>
       <CardHeader icon={<Users2 />} title="Mes groupes de travail" action={<Link href="/student/groups" className="text-xs text-accent">Tout voir</Link>} />
@@ -80,7 +82,9 @@ type Grouping = { id: string; title: string; course_code: string; course_color: 
 
 /** Tableau de bord enseignant : groupes de travail récents. */
 export function GroupsDashboardCard() {
-  const { data } = useQuery<Grouping[]>("/api/groups", { live: ["groups"] });
+  const on = useFeature("groups");
+  const { data } = useQuery<Grouping[]>(on ? "/api/groups" : null, { live: ["groups"] });
+  if (!on) return null;
   return (
     <Card className="flex flex-col">
       <CardHeader
@@ -132,8 +136,9 @@ type App = { key: string; name: string; description: string; icon: "terminal" | 
 
 /** Tableau de bord : applications accessibles. */
 export function AppsDashboardCard({ manage }: { manage?: boolean }) {
-  const { data } = useQuery<App[]>("/api/apps", { live: ["apps"] });
-  if (data && !data.length && !manage) return null;
+  const on = useFeature("apps");
+  const { data } = useQuery<App[]>(on ? "/api/apps" : null, { live: ["apps"] });
+  if (!on || (data && !data.length && !manage)) return null;
   return (
     <Card className="flex flex-col">
       <CardHeader

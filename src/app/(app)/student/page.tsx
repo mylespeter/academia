@@ -6,7 +6,8 @@ import { Card, CardHeader } from "@/components/ui/layout";
 import { Tabs, useTabState } from "@/components/ui/tabs";
 import { Badge, Loader, LoadingValue } from "@/components/ui/feedback";
 import { useQuery } from "@/hooks/use-query";
-import { useUser } from "@/components/shell/app-shell";
+import { useDisabledFeatures, useUser } from "@/components/shell/app-shell";
+import { featureOfPath } from "@/lib/features-shared";
 import { AppsDashboardCard, MyGroupsCard } from "@/components/groups/widgets";
 import { PushPrompt } from "@/components/push-prompt";
 import { countdown, fmtDateTime, fmtScore, pct, relTime, scoreTone, cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ type Summary = {
 
 export default function StudentHome() {
   const me = useUser();
+  const off = useDisabledFeatures();
   const { data } = useQuery<Summary>("/api/dashboard?view=student", {
     live: ["grades", "exams", "forms", "documents", "attempts"],
     when: (s) => s.scope !== "attempts" || !!s.user_ids?.includes(me.id),
@@ -34,7 +36,7 @@ export default function StudentHome() {
   const hour = new Date().getHours();
   const [tab, setTab] = useTabState<"exams" | "forms" | "grades">("exams", ["exams", "forms", "grades"]);
 
-  const actions = [
+  const allActions = [
     {
       href: "/student/grades",
       icon: <BarChart3 />,
@@ -76,6 +78,13 @@ export default function StudentHome() {
       highlight: !!data?.new_documents,
     },
   ];
+  const actions = allActions.filter((a) => { const f = featureOfPath(a.href); return !(f && off.includes(f)); });
+  const tabItems = [
+    { value: "exams" as const, label: "Tests en ligne", icon: <ListChecks />, count: data?.exams?.length, f: "exams" },
+    { value: "forms" as const, label: "Formulaires", icon: <ClipboardList />, count: data?.forms?.length, f: "forms" },
+    { value: "grades" as const, label: "Dernières cotes", icon: <BarChart3 />, count: data?.recent_grades?.length, f: "grades" },
+  ].filter((t) => !off.includes(t.f as never));
+  const cur = tabItems.some((t) => t.value === tab) ? tab : tabItems[0]?.value;
 
   return (
     <div className="space-y-8">
@@ -111,16 +120,8 @@ export default function StudentHome() {
 
       <div>
         <div className="min-w-0 space-y-4">
-          <Tabs
-            value={tab}
-            onChange={setTab}
-            items={[
-              { value: "exams", label: "Tests en ligne", icon: <ListChecks />, count: data?.exams?.length },
-              { value: "forms", label: "Formulaires", icon: <ClipboardList />, count: data?.forms?.length },
-              { value: "grades", label: "Dernières cotes", icon: <BarChart3 />, count: data?.recent_grades?.length },
-            ]}
-          />
-          {tab === "exams" && (
+          {tabItems.length > 0 && <Tabs value={cur!} onChange={setTab} items={tabItems.map(({ f: _f, ...t }) => t)} />}
+          {cur === "exams" && (
         <Card>
           <CardHeader title="Tests disponibles" icon={<ListChecks />} action={<Link href="/student/exams" className="text-xs text-accent">Tout voir</Link>} />
           <div className="divide-y divide-line">
@@ -146,7 +147,7 @@ export default function StudentHome() {
           </div>
         </Card>
           )}
-          {tab === "forms" && (
+          {cur === "forms" && (
         <Card>
           <CardHeader title="Formulaires à remplir" icon={<ClipboardList />} action={<Link href="/student/forms" className="text-xs text-accent">Tout voir</Link>} />
           <div className="divide-y divide-line">
@@ -172,7 +173,7 @@ export default function StudentHome() {
           </div>
         </Card>
           )}
-          {tab === "grades" && (
+          {cur === "grades" && (
       <Card>
         <CardHeader title="Dernières cotes" icon={<BarChart3 />} action={<Link href="/student/grades" className="text-xs text-accent">Toutes mes cotes</Link>} />
         <div className="grid gap-px bg-line sm:grid-cols-2 lg:grid-cols-3">

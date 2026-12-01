@@ -28,6 +28,8 @@ import { Modal, useConfirm } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { CourseModal } from "@/components/course-modal";
+import { useDisabledFeatures } from "@/components/shell/app-shell";
+import { featureOfPath } from "@/lib/features-shared";
 import { CourseDocuments } from "@/components/course-documents";
 import { AssessmentModal } from "@/components/assessment-modal";
 import { useQuery } from "@/hooks/use-query";
@@ -39,6 +41,7 @@ import { fmtDate, fmtScore, pct, scoreTone } from "@/lib/utils";
 type Student = UserRow & { total_score: number; total_max: number; graded_count: number; enrolled_at: string };
 
 export default function CourseDetail({ params }: { params: Promise<{ id: string }> }) {
+  const off = useDisabledFeatures();
   const { id } = use(params);
   const toast = useToast();
   const confirm = useConfirm();
@@ -160,11 +163,11 @@ export default function CourseDetail({ params }: { params: Promise<{ id: string 
           { value: "overview", label: "Aperçu" },
           { value: "students", label: "Étudiants", count: students?.length },
           { value: "assessments", label: "Évaluations", count: assessments?.length },
-          { value: "documents", label: "Documents" },
+          ...(off.includes("documents") ? [] : [{ value: "documents" as const, label: "Documents" }]),
         ]}
       />
 
-      {tab === "documents" && <CourseDocuments courseId={id} />}
+      {tab === "documents" && !off.includes("documents") && <CourseDocuments courseId={id} />}
 
       {tab === "overview" && (
         <div className="grid gap-6 lg:grid-cols-3">
@@ -231,7 +234,7 @@ export default function CourseDetail({ params }: { params: Promise<{ id: string 
                   { href: `/dashboard/exams?course=${id}`, icon: <ListChecks className="h-4 w-4" />, label: "Tests en ligne" },
                   { href: `/dashboard/forms?course=${id}`, icon: <ClipboardList className="h-4 w-4" />, label: "Formulaires" },
                   { href: `/dashboard/documents?course=${id}`, icon: <FileText className="h-4 w-4" />, label: "Documents" },
-                ].map((l) => (
+                ].filter((l) => { const f = featureOfPath(l.href.split("?")[0]); return !(f && off.includes(f)); }).map((l) => (
                   <Link key={l.href} href={l.href} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-hover">
                     <span className="text-muted">{l.icon}</span>
                     {l.label}

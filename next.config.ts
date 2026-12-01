@@ -1,28 +1,29 @@
 import type { NextConfig } from "next";
 
-const supabaseHost = (() => {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "").hostname;
-  } catch {
-    return undefined;
-  }
-})();
-
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["postgres", "exceljs", "nodemailer", "bcryptjs", "web-push"],
-  images: {
-    remotePatterns: supabaseHost ? [{ protocol: "https", hostname: supabaseHost }] : [],
-  },
-  experimental: {
-    serverActions: { bodySizeLimit: "25mb" },
-    // Pages déjà visitées réutilisées côté navigateur (moins d'appels serveur sur Vercel).
-    // Les données restent à jour : elles viennent de l'API (cache invalidé en temps réel).
-    staleTimes: { dynamic: 60, static: 300 },
-  },
-  // Le code est fortement typé, mais la vérification TypeScript ne bloque pas le build
-  // (lancez `npm run typecheck` pour l'exécuter séparément).
+  // "postgres" est utilisé uniquement côté serveur (Node) pour l'installation automatique du schéma
+  serverExternalPackages: ["postgres"],
+  images: { unoptimized: true },
   typescript: { ignoreBuildErrors: true },
   eslint: { ignoreDuringBuilds: true },
+  webpack: (config, { nextRuntime, isServer }) => {
+    // Jamais de "postgres" dans les bundles Edge (middleware) ou navigateur
+    if (nextRuntime === "edge" || !isServer) {
+      config.resolve = config.resolve || {};
+      config.resolve.alias = { ...(config.resolve.alias || {}), postgres: false };
+      config.resolve.fallback = {
+        ...(config.resolve.fallback || {}),
+        net: false,
+        tls: false,
+        crypto: false,
+        stream: false,
+        perf_hooks: false,
+        fs: false,
+        os: false,
+      };
+    }
+    return config;
+  },
 };
 
 export default nextConfig;

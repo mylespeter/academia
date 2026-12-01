@@ -26,7 +26,7 @@ import { Avatar, Progress, PageLoader } from "@/components/ui/feedback";
 import { AreaChart, BarChart, Donut, Gauge } from "@/components/ui/charts";
 import { Button } from "@/components/ui/button";
 import { useQuery } from "@/hooks/use-query";
-import { useUser } from "@/components/shell/app-shell";
+import { useDisabledFeatures, useUser } from "@/components/shell/app-shell";
 import { useRealtimeCtx } from "@/components/realtime-provider";
 import { AppsDashboardCard, GroupsDashboardCard } from "@/components/groups/widgets";
 import { PushPrompt } from "@/components/push-prompt";
@@ -66,6 +66,7 @@ const deltaOf = (cur: number, prev: number) => (prev ? ((cur - prev) / prev) * 1
 
 export default function Dashboard() {
   const me = useUser();
+  const off = useDisabledFeatures();
   const { online, people } = useRealtimeCtx();
   const { data } = useQuery<Dash>("/api/dashboard", { live: ["grades", "attempts", "users", "courses", "exams", "forms"] });
   const [tab, setTab] = useTabState<Tab>("overview", TABS);
@@ -93,14 +94,18 @@ export default function Dashboard() {
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/dashboard/grades">
-            <Button variant="primary" icon={<PenLine className="h-4 w-4" />}>
-              Saisir des cotes
-            </Button>
-          </Link>
-          <Link href="/dashboard/exams?new=1">
-            <Button icon={<ListChecks className="h-4 w-4" />}>Nouveau test</Button>
-          </Link>
+          {!off.includes("grades") && (
+            <Link href="/dashboard/grades">
+              <Button variant="primary" icon={<PenLine className="h-4 w-4" />}>
+                Saisir des cotes
+              </Button>
+            </Link>
+          )}
+          {!off.includes("exams") && (
+            <Link href="/dashboard/exams?new=1">
+              <Button icon={<ListChecks className="h-4 w-4" />}>Nouveau test</Button>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -157,7 +162,7 @@ export default function Dashboard() {
       />
 
       {/* Groupes de travail et applications */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 empty:hidden lg:grid-cols-2">
         <GroupsDashboardCard />
         <AppsDashboardCard manage={me.role === "admin"} />
       </div>

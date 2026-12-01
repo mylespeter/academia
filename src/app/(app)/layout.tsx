@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getSetting } from "@/lib/db";
+import { disabledFeatures } from "@/lib/features";
 import { AppShell } from "@/components/shell/app-shell";
 import { RealtimeProvider } from "@/components/realtime-provider";
 
@@ -10,6 +11,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Session et paramètres de l'école en parallèle (un aller-retour vers la base au lieu de deux)
   const [user, school] = await Promise.all([getCurrentUser(), getSetting<{ name?: string; short_name?: string; academic_year?: string }>("school")]);
   if (!user) redirect("/login");
+  const disabled = await disabledFeatures(user);
   if (user.must_change_password) redirect("/change-password");
   const shellUser = {
     id: user.id,
@@ -26,7 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const Shell = AppShell;
   return (
     <RealtimeProvider user={{ id: user.id, name: user.full_name, role: user.role }}>
-      <Shell user={shellUser} school={shellSchool}>
+      <Shell user={shellUser} school={shellSchool} disabled={disabled}>
         {children}
       </Shell>
     </RealtimeProvider>

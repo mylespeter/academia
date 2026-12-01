@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRouter } from "@/lib/navigation";
-import { AppWindow, Bell, ChevronsUpDown, Command, LogOut, Menu, Moon, PenSquare, Search, Sun, UserCircle2, Wifi, WifiOff, X } from "lucide-react";
+import { AppWindow, Bell, Lock, ChevronsUpDown, Command, LogOut, Menu, Moon, PenSquare, Search, Sun, UserCircle2, Wifi, WifiOff, X } from "lucide-react";
 import { cn, normalize, relTime, ROLE_LABEL } from "@/lib/utils";
 import { Avatar, Kbd, Loader } from "@/components/ui/feedback";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/overlay";
@@ -17,6 +17,7 @@ import { invalidateAll } from "@/lib/query-cache";
 import { showBusy } from "@/components/busy-overlay";
 import { TextButton } from "@/components/ui/button";
 import { CRUMBS, navFor, type NavItem } from "./nav";
+import { featureOfPath, type FeatureKey } from "@/lib/features-shared";
 import { NavigationProgress } from "./navigation-progress";
 import { StudentSearch } from "@/components/student-search";
 import type { Role } from "@/lib/auth/jwt";
@@ -49,18 +50,51 @@ export function useOptionalUser() {
   return useContext(UserCtx);
 }
 
-export function AppShell({ user, school, children }: { user: ShellUser; school: { name: string; year: string }; children: ReactNode }) {
+const FeatureCtx = createContext<FeatureKey[]>([]);
+/** Fonctionnalités désactivées pour l'utilisateur courant (pour masquer cartes et boutons). */
+export function useDisabledFeatures() {
+  return useContext(FeatureCtx);
+}
+export const useFeature = (key: FeatureKey) => !useContext(FeatureCtx).includes(key);
+
+export function AppShell({
+  user,
+  school,
+  disabled: initialDisabled = [],
+  children,
+}: {
+  user: ShellUser;
+  school: { name: string; year: string };
+  disabled?: FeatureKey[];
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const router = useRouter();
+  const { data: feat } = useQuery<{ disabled: FeatureKey[] }>("/api/me/features", { live: ["settings"] });
+  const disabled = feat?.disabled ?? initialDisabled;
+  const blocked = featureOfPath(pathname);
+  const isBlocked = Boolean(blocked && disabled.includes(blocked));
   // Étudiant : « Applications » n'apparaît que si une application est activée pour sa promotion
   const { data: apps } = useQuery<{ key: string }[]>(user.role === "student" ? "/api/apps" : null, { live: ["apps"] });
   const sections = useMemo(() => {
     const base = navFor(user.role);
-    if (user.role !== "student" || !apps?.length) return base;
-    return base.map((sec) =>
-      sec.title === "Mon parcours" ? { ...sec, items: [...sec.items, { href: "/apps", label: "Applications", icon: AppWindow }] } : sec
-    );
-  }, [user.role, apps?.length]);
+    const withApps =
+      user.role !== "student" || !apps?.length || disabled.includes("apps")
+        ? base
+        : base.map((sec) =>
+            sec.title === "Mon parcours" ? { ...sec, items: [...sec.items, { href: "/apps", label: "Applications", icon: AppWindow }] } : sec
+          );
+    // Les fonctionnalités désactivées disparaissent du menu
+    return withApps
+      .map((sec) => ({
+        ...sec,
+        items: sec.items.filter((i) => {
+          const f = featureOfPath(i.href);
+          return !(f && disabled.includes(f) && user.role !== "admin");
+        }),
+      }))
+      .filter((sec) => sec.items.length);
+  }, [user.role, apps?.length, disabled]);
   const [mobile, setMobile] = useState(false);
   const [palette, setPalette] = useState(false);
   const { data: counts } = useQuery<Counts>("/api/nav-counts", {
@@ -181,6 +215,7 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
 
   return (
     <UserCtx.Provider value={user}>
+      <FeatureCtx.Provider value={disabled}>
       {/* Mise en page : barre latérale sur le fond, contenu dans une boîte qui défile seule */}
       <div className="flex h-screen overflow-hidden bg-bg">
         <aside className="hidden h-screen w-[260px] shrink-0 lg:block">{sidebar}</aside>
@@ -245,12 +280,15 @@ export function AppShell({ user, school, children }: { user: ShellUser; school: 
               </div>
             </header>
             <div id="app-scroll" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-              <main className="mx-auto w-full max-w-[1600px] px-4 py-6 lg:px-8 lg:py-7">{children}</main>
+              <main className="mx-auto w-full max-w-[1600px] px-4 py-6 lg:px-8 lg:py-7">
+                {isBlocked ? <FeatureOff home={user.role === "student" ? "/student" : "/dashboard"} /> : children}
+              </main>
             </div>
           </div>
         </div>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} role={user.role} logout={logout} />
+      </FeatureCtx.Provider>
     </UserCtx.Provider>
   );
 }
@@ -261,6 +299,21 @@ export async function logoutAndLeave() {
   await api("/api/auth/logout", { method: "POST", invalidate: false }).catch(() => {});
   invalidateAll();
   window.location.replace("/login");
+}
+
+function FeatureOff({ home }: { home: string }) {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center py-20 text-center">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-subtle text-muted">
+        <Lock className="h-5 w-5" />
+      </div>
+      <h1 className="text-lg font-semibold">Fonctionnalité désactivée</h1>
+      <p className="mt-1.5 text-sm text-muted">Cette section n'est pas disponible pour le moment. Contactez l'administration si vous en avez besoin.</p>
+      <Link href={home} className="mt-5 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+        Retour à l'accueil
+      </Link>
+    </div>
+  );
 }
 
 export function UserMenu({ user, close, logout }: { user: ShellUser; close: () => void; logout: () => void }) {
@@ -380,6 +433,7 @@ export function NotificationsBell({ userId, count, onOpenAll }: { userId: string
 /* ─────────────── Palette de commandes ⌘K ─────────────── */
 function CommandPalette({ open, onClose, role, logout }: { open: boolean; onClose: () => void; role: Role; logout: () => void }) {
   const router = useRouter();
+  const off = useDisabledFeatures();
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -396,7 +450,7 @@ function CommandPalette({ open, onClose, role, logout }: { open: boolean; onClos
   }, [open]);
 
   const actions = useMemo(() => {
-    const nav = navFor(role).flatMap((s) => s.items.map((i) => ({ label: i.label, hint: s.title, run: () => router.push(i.href) })));
+    const nav = navFor(role).flatMap((s) => s.items.filter((i) => { const f = featureOfPath(i.href); return !(f && off.includes(f) && role !== "admin"); }).map((i) => ({ label: i.label, hint: s.title, run: () => router.push(i.href) })));
     const extra =
       role === "student"
         ? []
@@ -413,7 +467,7 @@ function CommandPalette({ open, onClose, role, logout }: { open: boolean; onClos
               : []),
           ];
     return [...extra, ...nav, { label: "Se déconnecter", hint: "Compte", run: logout }];
-  }, [role, router, logout]);
+  }, [role, router, logout, off]);
 
   const list = [
     ...actions.filter((a) => !q || normalize(a.label + " " + a.hint).includes(normalize(q))),
