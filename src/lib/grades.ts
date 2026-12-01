@@ -205,55 +205,63 @@ export async function gradeScale() {
  * `include_in_sheet` indique si la colonne compte dans la fiche (totaux, export).
  */
 export async function courseSheet(courseId: string, opts: { publishedOnly?: boolean } = {}) {
-  const [course] = await sql`select id, code, name, academic_year, semester, promotion, credits from courses where id = ${courseId}`;
+  // Toutes les lectures partent en même temps (au lieu de 12 allers-retours l'un après l'autre)
+  const [[course], assessments, examCols, students, grades, examGradesAll, teachers, criteriaAll, partsAll, weights, school] = await Promise.all([
+    sql`select id, code, name, academic_year, semester, promotion, credits from courses where id = ${courseId}`,
+    sql`
+      select a.id, 'assessment' as kind, a.number, a.max_score, a.weight, a.held_on, a.is_published, a.include_in_sheet, a.category_id,
+        gc.name as category_name, gc.code as category_code, gc.color as category_color, gc.sort_order,
+        coalesce(a.title, gc.name || ' N°' || a.number) as label,
+        gc.code || a.number as short,
+        (select e.id from exams e where e.assessment_id = a.id limit 1) as exam_id,
+        (select count(*)::int from assessment_criteria c where c.assessment_id = a.id) as criteria_count,
+        a.grouping_id, (select w.title from work_groupings w where w.id = a.grouping_id) as grouping_title
+      from assessments a join grade_categories gc on gc.id = a.category_id
+      where a.course_id = ${courseId} ${opts.publishedOnly ? sql`and a.is_published` : sql``}
+      order by (a.grouping_id is not null), gc.sort_order, a.number`,
+    sql`
+      select 'exam:' || e.id as id, 'exam' as kind, row_number() over (order by e.created_at)::int as number,
+        coalesce((select sum(q.points) from exam_questions q where q.exam_id = e.id), 0) as max_score,
+        1 as weight, e.starts_at::date as held_on, true as is_published, e.include_in_sheet,
+        null as category_id, 'Tests en ligne' as category_name, 'TL' as category_code, '#16a34a' as category_color, 999 as sort_order,
+        e.title as label, 'TL' || row_number() over (order by e.created_at) as short, e.id as exam_id, 0 as criteria_count, null as grouping_id, null as grouping_title
+      from exams e
+      where e.course_id = ${courseId} and e.assessment_id is null and e.status <> 'draft'
+      order by e.created_at`,
+    sql`
+      select u.id, u.matricule, u.first_name, u.middle_name, u.last_name, u.full_name, u.email, u.promotion, u.gender
+      from enrollments e join users u on u.id = e.student_id
+      where e.course_id = ${courseId}
+      order by u.last_name, u.middle_name, u.first_name`,
+    sql`
+      select g.assessment_id, g.student_id, g.score, g.is_absent, g.source, g.updated_at
+      from grades g join assessments a on a.id = g.assessment_id
+      where a.course_id = ${courseId}`,
+    sql`
+      select 'exam:' || t.exam_id as assessment_id, t.student_id, max(t.score) as score, false as is_absent, 'exam' as source, max(t.submitted_at) as updated_at
+      from exam_attempts t join exams e on e.id = t.exam_id
+      where e.course_id = ${courseId} and e.assessment_id is null and e.status <> 'draft' and t.score is not null and t.status <> 'in_progress'
+      group by t.exam_id, t.student_id`,
+    sql`
+      select u.first_name || ' ' || u.last_name as name, u.title from course_teachers t join users u on u.id = t.user_id where t.course_id = ${courseId}`,
+    sql`
+      select c.id, c.assessment_id, c.label, c.max_score, c.position
+      from assessment_criteria c join assessments a on a.id = c.assessment_id
+      where a.course_id = ${courseId} order by c.position, c.created_at`,
+    sql`
+      select p.criterion_id, p.assessment_id, p.student_id, p.score
+      from grade_parts p join assessments a on a.id = p.assessment_id where a.course_id = ${courseId}`,
+    sql`select category_key, percent::float as percent from course_weights where course_id = ${courseId}`,
+    getSetting<{ name?: string; academic_year?: string; pass_mark?: number; grade_scale?: number }>("school"),
+  ]);
   if (!course) throw notFound("Cours introuvable");
-  const assessments = await sql`
-    select a.id, 'assessment' as kind, a.number, a.max_score, a.weight, a.held_on, a.is_published, a.include_in_sheet, a.category_id,
-      gc.name as category_name, gc.code as category_code, gc.color as category_color, gc.sort_order,
-      coalesce(a.title, gc.name || ' N°' || a.number) as label,
-      gc.code || a.number as short,
-      (select e.id from exams e where e.assessment_id = a.id limit 1) as exam_id,
-      (select count(*)::int from assessment_criteria c where c.assessment_id = a.id) as criteria_count,
-      a.grouping_id, (select w.title from work_groupings w where w.id = a.grouping_id) as grouping_title
-    from assessments a join grade_categories gc on gc.id = a.category_id
-    where a.course_id = ${courseId} ${opts.publishedOnly ? sql`and a.is_published` : sql``}
-    order by (a.grouping_id is not null), gc.sort_order, a.number`;
-  const examCols = await sql`
-    select 'exam:' || e.id as id, 'exam' as kind, row_number() over (order by e.created_at)::int as number,
-      coalesce((select sum(q.points) from exam_questions q where q.exam_id = e.id), 0) as max_score,
-      1 as weight, e.starts_at::date as held_on, true as is_published, e.include_in_sheet,
-      null as category_id, 'Tests en ligne' as category_name, 'TL' as category_code, '#16a34a' as category_color, 999 as sort_order,
-      e.title as label, 'TL' || row_number() over (order by e.created_at) as short, e.id as exam_id, 0 as criteria_count, null as grouping_id, null as grouping_title
-    from exams e
-    where e.course_id = ${courseId} and e.assessment_id is null and e.status <> 'draft'
-    order by e.created_at`;
   const exams = examCols.filter((x) => Number(x.max_score) > 0);
-  const students = await sql`
-    select u.id, u.matricule, u.first_name, u.middle_name, u.last_name, u.full_name, u.email, u.promotion, u.gender
-    from enrollments e join users u on u.id = e.student_id
-    where e.course_id = ${courseId}
-    order by u.last_name, u.middle_name, u.first_name`;
-  const grades = await sql`
-    select g.assessment_id, g.student_id, g.score, g.is_absent, g.source, g.updated_at
-    from grades g join assessments a on a.id = g.assessment_id
-    where a.course_id = ${courseId}`;
-  const examGrades = exams.length
-    ? await sql`
-        select 'exam:' || t.exam_id as assessment_id, t.student_id, max(t.score) as score, false as is_absent, 'exam' as source, max(t.submitted_at) as updated_at
-        from exam_attempts t
-        where t.exam_id in ${sql(exams.map((x) => x.exam_id as string))} and t.score is not null and t.status <> 'in_progress'
-        group by t.exam_id, t.student_id`
-    : [];
-  const teachers = await sql`
-    select u.first_name || ' ' || u.last_name as name, u.title from course_teachers t join users u on u.id = t.user_id where t.course_id = ${courseId}`;
+  const examIds = new Set(exams.map((x) => x.id as string));
+  const examGrades = examGradesAll.filter((g) => examIds.has(g.assessment_id as string));
   // Cases de cote (évaluations à plusieurs cotations / de groupe) : affichées séparément
-  const multi = assessments.filter((a) => Number(a.criteria_count) >= 2).map((a) => a.id as string);
-  const criteria = multi.length
-    ? await sql`select id, assessment_id, label, max_score, position from assessment_criteria where assessment_id in ${sql(multi)} order by position, created_at`
-    : [];
-  const parts = multi.length ? await sql`select criterion_id, assessment_id, student_id, score from grade_parts where assessment_id in ${sql(multi)}` : [];
-  const weights = await sql`select category_key, percent::float as percent from course_weights where course_id = ${courseId}`;
-  const school = await getSetting<{ name?: string; academic_year?: string; pass_mark?: number; grade_scale?: number }>("school");
+  const multi = new Set(assessments.filter((a) => Number(a.criteria_count) >= 2).map((a) => a.id as string));
+  const criteria = criteriaAll.filter((c) => multi.has(c.assessment_id as string));
+  const parts = partsAll.filter((p) => multi.has(p.assessment_id as string));
   const scale = Number(school.grade_scale) > 0 ? Number(school.grade_scale) : 10;
   return {
     course,

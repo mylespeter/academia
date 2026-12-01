@@ -33,7 +33,11 @@ import { AssessmentModal } from "@/components/assessment-modal";
 import { useQuery } from "@/hooks/use-query";
 import { useAssessments, useCourses, type UserRow } from "@/hooks/use-data";
 import { onGradesSynced, pendingFor, pendingPartsFor, queueGrade, useGradeQueue } from "@/lib/grade-sync";
-import { GroupGrading } from "@/components/grades/group-grading";
+import dynamic from "next/dynamic";
+// Onglet Groupe chargé seulement quand on l'ouvre (page de saisie plus légère)
+const GroupGrading = dynamic(() => import("@/components/grades/group-grading").then((m) => m.GroupGrading), {
+  loading: () => <Loader label="Chargement…" className="py-16" />,
+});
 import { ScoreTip, blockScoreTyping, useBlockTip } from "@/components/grades/warn-bubble";
 import { GradeSyncStatus } from "@/components/grade-sync-status";
 import { cn, fmtScore, fmtTime, normalize, relTime, scoreTone, pct } from "@/lib/utils";

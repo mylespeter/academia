@@ -184,7 +184,7 @@ export default function FormBuilder({ params }: { params: Promise<{ id: string }
             </Link>
             <Link href={`/dashboard/forms/${id}/responses`}>
               <Button size="sm" icon={<BarChart2 className="h-4 w-4" />}>
-                Rapport
+                Statistiques
               </Button>
             </Link>
             {form.status === "draft" ? (

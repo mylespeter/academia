@@ -22,8 +22,9 @@ function createSql(): Sql {
   return postgres(url, {
     ssl: isLocal ? false : "require",
     // Serverless : chaque instance garde très peu de connexions (le pooler Supabase mutualise)
-    max: Number(process.env.DB_POOL_MAX || (serverless ? 3 : 8)),
-    idle_timeout: serverless ? 10 : 20,
+    max: Number(process.env.DB_POOL_MAX || (serverless ? 5 : 8)),
+    // Connexion conservée 60 s entre deux requêtes : pas de reconnexion (TLS + pooler) à chaque clic
+    idle_timeout: 60,
     max_lifetime: 60 * 10,
     // Coupure : on abandonne vite (puis nouvel essai) plutôt que de bloquer la requête 30 s
     connect_timeout: serverless ? 8 : 10,
@@ -187,7 +188,14 @@ export async function logActivity(actorId: string | null, action: string, entity
   }
 }
 
+const settingsCache = new Map<string, { at: number; value: unknown }>();
+/** Paramètres (nom de l'école, année…) : gardés 60 s en mémoire, vidés à chaque modification. */
 export async function getSetting<T = Record<string, unknown>>(key: string): Promise<T> {
+  const c = settingsCache.get(key);
+  if (c && Date.now() - c.at < 60_000) return c.value as T;
   const r = await sql`select value from settings where key = ${key}`;
-  return (r[0]?.value ?? {}) as T;
+  const value = (r[0]?.value ?? {}) as T;
+  settingsCache.set(key, { at: Date.now(), value });
+  return value;
 }
+export const forgetSetting = (key?: string) => (key ? settingsCache.delete(key) : settingsCache.clear());

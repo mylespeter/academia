@@ -144,7 +144,7 @@ function FormsPage() {
           rowActions={(r) => (
             <Link href={`/dashboard/forms/${r.id}/responses`}>
               <Button size="xs" variant="outline" icon={<BarChart2 className="h-3.5 w-3.5" />}>
-                Rapport
+                Statistiques
               </Button>
             </Link>
           )}

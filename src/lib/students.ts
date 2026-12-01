@@ -95,53 +95,50 @@ export async function studentProfile(user: SessionUser, id: string) {
     order by c.code`;
   const cids = courses.map((c) => c.id as string);
 
-  const assessments = cids.length
-    ? await sql`
-        select a.id, a.course_id, a.category_id, a.number, a.max_score, a.weight, a.held_on, a.is_published,
-          coalesce(a.title, gc.name || ' N°' || a.number) as label, gc.code || a.number as short, gc.name as category_name, gc.color as category_color,
-          g.score, g.is_absent, g.source, g.updated_at, g.comment
-        from assessments a join grade_categories gc on gc.id = a.category_id
-        left join grades g on g.assessment_id = a.id and g.student_id = ${id}
-        where a.course_id in ${sql(cids)}
-        order by gc.sort_order, a.number`
-    : [];
-
-  const attempts = cids.length
-    ? await sql`
-        select t.id, t.exam_id, e.title, e.course_id, c.code as course_code, t.attempt_no, t.status, t.score, t.max_score,
-          t.started_at, t.submitted_at, t.submit_reason, t.violations
-        from exam_attempts t join exams e on e.id = t.exam_id join courses c on c.id = e.course_id
-        where t.student_id = ${id} and e.course_id in ${sql(cids)}
-        order by t.started_at desc limit 200`
-    : [];
-
-  const history = cids.length
-    ? await sql`
-        select h.id, h.assessment_id, h.old_score, h.new_score, h.old_absent, h.new_absent, h.action, h.source, h.changed_at,
-          coalesce(a.title, gc.name || ' N°' || a.number) as label, a.max_score, c.code as course_code,
-          coalesce(cb.first_name || ' ' || cb.last_name, '—') as changed_by_name
-        from grade_history h
-        join assessments a on a.id = h.assessment_id
-        join grade_categories gc on gc.id = a.category_id
-        join courses c on c.id = a.course_id
-        left join users cb on cb.id = h.changed_by
-        where h.student_id = ${id} and a.course_id in ${sql(cids)}
-        order by h.changed_at desc limit 150`
-    : [];
-
-  const forms = scope.all
-    ? await sql`
-        select f.id, f.title, r.submitted_at
-        from form_responses r join forms f on f.id = r.form_id
-        where r.user_id = ${id} order by r.submitted_at desc limit 50`.catch(() => [])
-    : [];
-
-  const activity = scope.all
-    ? await sql`select id, action, entity, entity_id, meta, created_at from activity_log where actor_id = ${id} order by created_at desc limit 50`
-    : [];
-
-  // Pondération par type (si le cours en a une)
-  const cw = cids.length ? await sql`select course_id, category_key, percent::float as percent from course_weights where course_id in ${sql(cids)}` : [];
+  // Toutes les lectures en parallèle
+  const [assessments, attempts, history, forms, activity, cw] = await Promise.all([
+    cids.length
+      ? sql`
+          select a.id, a.course_id, a.category_id, a.number, a.max_score, a.weight, a.held_on, a.is_published,
+            coalesce(a.title, gc.name || ' N°' || a.number) as label, gc.code || a.number as short, gc.name as category_name, gc.color as category_color,
+            g.score, g.is_absent, g.source, g.updated_at, g.comment
+          from assessments a join grade_categories gc on gc.id = a.category_id
+          left join grades g on g.assessment_id = a.id and g.student_id = ${id}
+          where a.course_id in ${sql(cids)}
+          order by gc.sort_order, a.number`
+      : [],
+    cids.length
+      ? sql`
+          select t.id, t.exam_id, e.title, e.course_id, c.code as course_code, t.attempt_no, t.status, t.score, t.max_score,
+            t.started_at, t.submitted_at, t.submit_reason, t.violations
+          from exam_attempts t join exams e on e.id = t.exam_id join courses c on c.id = e.course_id
+          where t.student_id = ${id} and e.course_id in ${sql(cids)}
+          order by t.started_at desc limit 200`
+      : [],
+    cids.length
+      ? sql`
+          select h.id, h.assessment_id, h.old_score, h.new_score, h.old_absent, h.new_absent, h.action, h.source, h.changed_at,
+            coalesce(a.title, gc.name || ' N°' || a.number) as label, a.max_score, c.code as course_code,
+            coalesce(cb.first_name || ' ' || cb.last_name, '—') as changed_by_name
+          from grade_history h
+          join assessments a on a.id = h.assessment_id
+          join grade_categories gc on gc.id = a.category_id
+          join courses c on c.id = a.course_id
+          left join users cb on cb.id = h.changed_by
+          where h.student_id = ${id} and a.course_id in ${sql(cids)}
+          order by h.changed_at desc limit 150`
+      : [],
+    scope.all
+      ? sql`
+          select f.id, f.title, r.submitted_at
+          from form_responses r join forms f on f.id = r.form_id
+          where r.user_id = ${id} order by r.submitted_at desc limit 50`.catch(() => [])
+      : [],
+    scope.all
+      ? sql`select id, action, entity, entity_id, meta, created_at from activity_log where actor_id = ${id} order by created_at desc limit 50`
+      : [],
+    cids.length ? sql`select course_id, category_key, percent::float as percent from course_weights where course_id in ${sql(cids)}` : [],
+  ]);
 
   // Synthèse par cours
   const byCourse = courses.map((c) => {

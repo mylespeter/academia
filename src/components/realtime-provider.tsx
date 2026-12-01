@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
+import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { dropUnmounted } from "@/lib/query-cache";
 
 export const REALTIME_TOPIC = "academia";
@@ -33,12 +33,19 @@ interface Ctx {
 
 const RealtimeCtx = createContext<Ctx>({ connected: false, enabled: false, quiet: false, online: new Set(), people: [], subscribe: () => () => {} });
 
-let sb: SupabaseClient | null = null;
+let sb: Promise<SupabaseClient | null> | null = null;
+/** Client Supabase chargé à la demande : ~150 Ko de JavaScript en moins au premier affichage. */
 function supabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return null;
-  if (!sb) sb = createClient(url, key, { auth: { persistSession: false }, realtime: { params: { eventsPerSecond: 20 } } });
+  if (!url || !key) return Promise.resolve(null);
+  if (!sb)
+    sb = import("@supabase/supabase-js").then(({ createClient }) =>
+      createClient(url, key, { auth: { persistSession: false }, realtime: { params: { eventsPerSecond: 20 } } })
+    ).catch(() => {
+      sb = null;
+      return null;
+    });
   return sb;
 }
 
@@ -56,7 +63,6 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
   const [sbUp, setSbUp] = useState(false);
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [people, setPeople] = useState<Ctx["people"]>([]);
-  const client = supabase();
 
   const dispatch = (s: Signal) => {
     if (s.sid) {
@@ -114,8 +120,14 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
   // 2. Supabase Realtime (diffusion + présence) — réservé au personnel
   const quiet = user.role === "student";
   useEffect(() => {
-    if (!client || quiet) return;
+    if (quiet) return;
+    let client: SupabaseClient | null = null;
+    let stopped = false;
     const channels: RealtimeChannel[] = [];
+    // Démarrage après l'affichage de la page : le temps réel ne retarde jamais le premier rendu
+    const start = (c: SupabaseClient | null) => {
+    if (!c || stopped) return;
+    client = c;
 
     const bus = client
       .channel(REALTIME_TOPIC)
@@ -134,11 +146,15 @@ export function RealtimeProvider({ user, children }: { user: { id: string; name:
         if (status === "SUBSCRIBED") await presence.track({ id: user.id, name: user.name, role: user.role, at: Date.now() });
       });
     channels.push(presence);
+    };
+    const idle = (cb: () => void) => ("requestIdleCallback" in window ? window.requestIdleCallback(cb, { timeout: 2000 }) : setTimeout(cb, 300));
+    idle(() => supabase().then(start));
 
     return () => {
-      channels.forEach((c) => client.removeChannel(c));
+      stopped = true;
+      channels.forEach((c) => client?.removeChannel(c));
     };
-  }, [client, quiet, user.id, user.name, user.role]);
+  }, [quiet, user.id, user.name, user.role]);
 
   // Plus de battement de cœur : « vu à » est mis à jour par le serveur à chaque appel API
   // (voir getCurrentUser), et la présence en direct passe par Supabase Realtime.

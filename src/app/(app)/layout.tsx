@@ -7,10 +7,10 @@ import { RealtimeProvider } from "@/components/realtime-provider";
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await getCurrentUser();
+  // Session et paramètres de l'école en parallèle (un aller-retour vers la base au lieu de deux)
+  const [user, school] = await Promise.all([getCurrentUser(), getSetting<{ name?: string; short_name?: string; academic_year?: string }>("school")]);
   if (!user) redirect("/login");
   if (user.must_change_password) redirect("/change-password");
-  const school = await getSetting<{ name?: string; short_name?: string; academic_year?: string }>("school");
   const shellUser = {
     id: user.id,
     full_name: user.full_name,

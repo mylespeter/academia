@@ -22,7 +22,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { Card, CardHeader } from "@/components/ui/layout";
+import { Card, CardHeader, AccentBar } from "@/components/ui/layout";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Avatar, Badge, PageLoader } from "@/components/ui/feedback";
@@ -160,7 +160,7 @@ export default function GroupSpacePage({ params }: { params: Promise<{ id: strin
 
       {/* En-tête */}
       <Card className="overflow-hidden">
-        <div className="h-1.5" style={{ background: g.course_color }} />
+        <AccentBar color={g.course_color} />
         <div className="flex flex-wrap items-end gap-4 p-5 sm:p-6">
           <div className="min-w-0 flex-1 basis-64">
             <div className="truncate text-xs font-medium text-muted">

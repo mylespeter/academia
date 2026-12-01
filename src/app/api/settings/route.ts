@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { route, body } from "@/lib/api";
-import { sql, logActivity } from "@/lib/db";
+import { forgetSetting, sql, logActivity } from "@/lib/db";
 import { emailEnabled } from "@/lib/email";
 import { storageEnabled } from "@/lib/storage";
 import { emit } from "@/lib/realtime-server";
@@ -50,6 +50,7 @@ export const PATCH = route(async (req, { user }) => {
     await sql`
       insert into settings (key, value) values (${key}, ${sql.json(value as never)})
       on conflict (key) do update set value = settings.value || excluded.value, updated_at = now()`;
+      forgetSetting(key);
   }
   await logActivity(user.id, "settings_update", "settings");
   await emit({ scope: "settings" });

@@ -8,11 +8,13 @@
  *    et demande aux requêtes affichées de se recharger → jamais d'ancien état
  *    après une action (ex. test terminé puis retour à la liste) ;
  *  - un signal temps réel vide les entrées des pages qui ne sont pas affichées ;
- *  - une entrée de plus de MAX_AGE n'est plus affichée telle quelle au retour
- *    sur une page : on montre le chargement puis les données fraîches ;
+ *  - une entrée de moins de MAX_AGE (10 min) est affichée tout de suite au retour
+ *    sur une page, puis rafraîchie en arrière-plan (sans indicateur de chargement) ;
  *  - l'invalidation est relayée aux autres onglets (BroadcastChannel).
  */
-export const MAX_AGE = 20_000;
+// Données déjà vues affichées tout de suite (puis rafraîchies en silence) : navigation instantanée.
+// Après une action (POST/PUT/PATCH/DELETE), le cache est vidé : jamais d'ancien état.
+export const MAX_AGE = 10 * 60_000;
 
 type Entry = { data: unknown; at: number };
 const store = new Map<string, Entry>();

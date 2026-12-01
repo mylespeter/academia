@@ -19,7 +19,7 @@ import {
   Users2,
   X,
 } from "lucide-react";
-import { Card } from "@/components/ui/layout";
+import { Card, AccentBar } from "@/components/ui/layout";
 import { Button } from "@/components/ui/button";
 import { Field, Input, SearchInput, Select, Switch, Textarea } from "@/components/ui/form";
 import { Avatar, EmptyState, PageLoader } from "@/components/ui/feedback";
@@ -184,7 +184,7 @@ export default function GroupingPage({ params }: { params: Promise<{ id: string 
 
       {/* En-tête */}
       <Card className="mb-5 overflow-hidden">
-        <div className="h-1.5" style={{ background: gp.course_color }} />
+        <AccentBar color={gp.course_color} />
         <div className="flex flex-wrap items-start gap-4 p-5">
           <div className="min-w-0 flex-1 basis-64">
             <div className="text-xs font-medium text-muted">

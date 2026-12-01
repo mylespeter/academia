@@ -7,30 +7,35 @@ import { emitGroups, groupingForManager, membersOf, notifyMany } from "@/lib/gro
 /** Détail d'un groupement (gestion) : groupes, membres, rôles, étudiants non répartis. */
 export const GET = route(async (_req, { user, params }) => {
   const gp = await groupingForManager(user, params.id);
-  const groups = await sql`
-    select g.id, g.name, g.position, g.leader_id, g.deputy_id, g.secretary_id,
-      (select count(*)::int from work_group_messages ms where ms.group_id = g.id) as messages,
-      (select count(*)::int from work_group_meetings mt where mt.group_id = g.id and mt.status <> 'cancelled') as meetings,
-      (select min(mt.starts_at) from work_group_meetings mt where mt.group_id = g.id and mt.status = 'planned' and mt.starts_at > now()) as next_meeting_at
-    from work_groups g where g.grouping_id = ${gp.id} order by g.position, g.name`;
-  const members = await membersOf(groups.map((g) => g.id as string));
-  const unassigned = await sql`
-    select u.id, u.full_name, u.matricule, u.email, u.avatar_path
-    from enrollments e join users u on u.id = e.student_id
-    where e.course_id = ${gp.course_id} and u.role = 'student' and u.is_active
-      and not exists (select 1 from work_group_members m where m.grouping_id = ${gp.id} and m.student_id = u.id)
-    order by u.full_name`;
-  // Évaluations du groupement (avec leurs cases) et cotes des membres : totaux par membre
-  const evaluations = await sql`
-    select a.id, coalesce(a.title, gc.name || ' N°' || a.number) as label, a.max_score, a.is_published, gc.color as category_color,
-      coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'label', c.label, 'max_score', c.max_score) order by c.position, c.created_at)
-        from assessment_criteria c where c.assessment_id = a.id), '[]'::jsonb) as criteria,
-      (select count(*)::int from grades g where g.assessment_id = a.id and (g.score is not null or g.is_absent)) as graded_count
-    from assessments a join grade_categories gc on gc.id = a.category_id
-    where a.grouping_id = ${gp.id} order by a.created_at`;
-  const scores = evaluations.length
-    ? await sql`select assessment_id, student_id, score, is_absent from grades where assessment_id in ${sql(evaluations.map((e) => e.id as string))}`
-    : [];
+  // Lectures en parallèle
+  const [groups, unassigned, evaluations] = await Promise.all([
+    sql`
+      select g.id, g.name, g.position, g.leader_id, g.deputy_id, g.secretary_id,
+        (select count(*)::int from work_group_messages ms where ms.group_id = g.id) as messages,
+        (select count(*)::int from work_group_meetings mt where mt.group_id = g.id and mt.status <> 'cancelled') as meetings,
+        (select min(mt.starts_at) from work_group_meetings mt where mt.group_id = g.id and mt.status = 'planned' and mt.starts_at > now()) as next_meeting_at
+      from work_groups g where g.grouping_id = ${gp.id} order by g.position, g.name`,
+    sql`
+      select u.id, u.full_name, u.matricule, u.email, u.avatar_path
+      from enrollments e join users u on u.id = e.student_id
+      where e.course_id = ${gp.course_id} and u.role = 'student' and u.is_active
+        and not exists (select 1 from work_group_members m where m.grouping_id = ${gp.id} and m.student_id = u.id)
+      order by u.full_name`,
+    // Évaluations du groupement (avec leurs cases) : totaux par membre
+    sql`
+      select a.id, coalesce(a.title, gc.name || ' N°' || a.number) as label, a.max_score, a.is_published, gc.color as category_color,
+        coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'label', c.label, 'max_score', c.max_score) order by c.position, c.created_at)
+          from assessment_criteria c where c.assessment_id = a.id), '[]'::jsonb) as criteria,
+        (select count(*)::int from grades g where g.assessment_id = a.id and (g.score is not null or g.is_absent)) as graded_count
+      from assessments a join grade_categories gc on gc.id = a.category_id
+      where a.grouping_id = ${gp.id} order by a.created_at`,
+  ]);
+  const [members, scores] = await Promise.all([
+    membersOf(groups.map((g) => g.id as string)),
+    evaluations.length
+      ? sql`select assessment_id, student_id, score, is_absent from grades where assessment_id in ${sql(evaluations.map((e) => e.id as string))}`
+      : Promise.resolve([]),
+  ]);
   return {
     grouping: gp,
     evaluations,

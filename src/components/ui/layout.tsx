@@ -210,3 +210,17 @@ export function KpiGrid({ items, className, loading }: { items: TrendKpi[]; clas
     </div>
   );
 }
+
+/**
+ * Fine barre de couleur en haut d'une carte : 80 % de la largeur, centrée,
+ * arrondie en bas (elle ne touche pas les bords de la carte).
+ */
+export function AccentBar({ color, className }: { color?: string; className?: string }) {
+  return (
+    <div
+      aria-hidden
+      className={cn("mx-auto h-1 w-4/5 rounded-b-full", !color && "bg-gradient-to-r from-navy-900 via-brand-600 to-success-500", className)}
+      style={color ? { background: color } : undefined}
+    />
+  );
+}

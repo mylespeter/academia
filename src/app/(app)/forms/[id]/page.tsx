@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { useRouter } from "@/lib/navigation";
 import { ArrowLeft, Check, CheckCircle2, Clock, ListChecks, Lock, Send } from "lucide-react";
-import { Card } from "@/components/ui/layout";
+import { Card, AccentBar } from "@/components/ui/layout";
 import { Button } from "@/components/ui/button";
 import { Badge, PageLoader } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/toast";
@@ -109,7 +109,7 @@ export default function FillForm({ params }: { params: Promise<{ id: string }> }
 
       {/* En-tête */}
       <Card className="overflow-hidden">
-        <div className="h-1.5 bg-gradient-to-r from-navy-900 via-brand-600 to-success-500" />
+        <AccentBar />
         <div className="p-5 sm:p-7">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted">
             {f.course_name && (

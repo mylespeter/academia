@@ -2,15 +2,16 @@
 
 import { use, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, Pencil } from "lucide-react";
-import { Card, CardHeader, Kpis, PageHeader } from "@/components/ui/layout";
+import { ArrowLeft, BarChart3, Download, Hash, LayoutList, Pencil, Table2 } from "lucide-react";
+import { PageHeader } from "@/components/ui/layout";
 import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Progress, PageLoader } from "@/components/ui/feedback";
+import { EmptyState, PageLoader } from "@/components/ui/feedback";
+import { FormStats, type StatsMode } from "@/components/form/form-stats";
 import { DataTable, type Column } from "@/components/data-table/data-table";
 import type { FormField } from "@/components/form/field-input";
 import { useQuery } from "@/hooks/use-query";
-import { fmtDateTime, fmtScore } from "@/lib/utils";
+import { fmtDateTime } from "@/lib/utils";
 import { FileIcon } from "@/components/file-icon";
 
 type Resp = { id: string; answers: Record<string, unknown>; submitted_at: string; full_name: string | null; matricule: string | null; email: string | null; promotion: string | null };
@@ -28,7 +29,8 @@ function display(f: FormField, v: unknown): string {
 export default function FormReport({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { data } = useQuery<Report>(`/api/forms/${id}/responses`, { live: ["forms"], when: (s) => !s.ids || s.ids.includes(id) });
-  const [tab, setTab] = useState<"summary" | "table">("summary");
+  /** Chiffres, diagrammes, les deux, ou le tableau des réponses. */
+  const [tab, setTab] = useState<StatsMode | "table">("both");
 
   const columns = useMemo<Column<Resp>[]>(() => {
     if (!data) return [];
@@ -65,7 +67,7 @@ export default function FormReport({ params }: { params: Promise<{ id: string }>
   return (
     <>
       <PageHeader
-        title={`Rapport — ${data.form.title}`}
+        title={`Statistiques — ${data.form.title}`}
         count={n}
         description={data.form.is_anonymous ? "Réponses anonymes" : "Réponses nominatives — mises à jour en temps réel"}
         actions={
@@ -92,87 +94,18 @@ export default function FormReport({ params }: { params: Promise<{ id: string }>
         onChange={setTab}
         className="mb-6"
         items={[
-          { value: "summary", label: "Synthèse" },
-          { value: "table", label: "Réponses individuelles", count: n },
+          { value: "numbers", label: "Chiffres", icon: <Hash className="h-4 w-4" /> },
+          { value: "charts", label: "Diagrammes", icon: <BarChart3 className="h-4 w-4" /> },
+          { value: "both", label: "Chiffres et diagrammes", icon: <LayoutList className="h-4 w-4" /> },
+          { value: "table", label: "Réponses", icon: <Table2 className="h-4 w-4" />, count: n },
         ]}
       />
       {tab === "table" ? (
         <DataTable id={`form-resp-${id}`} data={data.responses} columns={columns} rowKey={(r) => r.id} exportName="reponses" quickFilters={["promotion"]} />
+      ) : !n ? (
+        <EmptyState icon={<BarChart3 className="h-5 w-5" />} title="Pas encore de réponse" description="Les statistiques apparaîtront ici dès les premières réponses, en temps réel." />
       ) : (
-        <div className="space-y-4">
-          <Kpis
-            items={[
-              { label: "Réponses", value: n },
-              { label: "Dernière réponse", value: <span className="text-base">{n ? fmtDateTime(data.responses[0].submitted_at) : "—"}</span> },
-              { label: "Questions", value: data.fields.length },
-            ]}
-          />
-          {data.fields.map((f) => {
-            const vals = data.responses.map((r) => r.answers[f.id]).filter((v) => v !== undefined && v !== null && v !== "");
-            return (
-              <Card key={f.id}>
-                <CardHeader title={f.label || "(sans titre)"} description={`${vals.length} réponse(s)`} />
-                <div className="p-5">
-                  {["single", "multiple", "dropdown"].includes(f.type) ? (
-                    <div className="space-y-3">
-                      {f.options.map((o) => {
-                        const c = vals.filter((v) => (Array.isArray(v) ? v.includes(o.id) : v === o.id)).length;
-                        const p = vals.length ? (c / vals.length) * 100 : 0;
-                        return (
-                          <div key={o.id}>
-                            <div className="mb-1 flex justify-between text-sm">
-                              <span>{o.label}</span>
-                              <span className="tabular text-muted">
-                                {c} · {fmtScore(p, 0)}%
-                              </span>
-                            </div>
-                            <Progress value={p} tone="blue" className="h-2" />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : f.type === "scale" || f.type === "number" ? (
-                    (() => {
-                      const nums = vals.map(Number).filter((x) => !Number.isNaN(x));
-                      const avg = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
-                      const counts = new Map<number, number>();
-                      nums.forEach((x) => counts.set(x, (counts.get(x) || 0) + 1));
-                      const keys = [...counts.keys()].sort((a, b) => a - b);
-                      const max = Math.max(1, ...counts.values());
-                      return (
-                        <div>
-                          <div className="text-3xl font-semibold tabular">{avg != null ? fmtScore(avg) : "—"}</div>
-                          <div className="text-xs text-muted">moyenne · min {nums.length ? Math.min(...nums) : "—"} · max {nums.length ? Math.max(...nums) : "—"}</div>
-                          <div className="mt-4 flex h-28 items-end gap-2">
-                            {keys.map((k) => (
-                              <div key={k} className="flex flex-1 flex-col items-center gap-1">
-                                <div className="w-full rounded-t-md bg-gradient-to-t from-success-500 to-success-400" style={{ height: `${(counts.get(k)! / max) * 90}px` }} />
-                                <span className="text-[11px] text-muted">{k}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()
-                  ) : (
-                    <ul className="scrollbar-thin max-h-64 space-y-2 overflow-y-auto">
-                      {data.responses
-                        .filter((r) => r.answers[f.id])
-                        .slice(0, 100)
-                        .map((r) => (
-                          <li key={r.id} className="rounded-lg bg-subtle px-3 py-2 text-sm">
-                            {display(f, r.answers[f.id])}
-                            {!data.form.is_anonymous && <span className="ml-2 text-xs text-faint">— {r.full_name}</span>}
-                          </li>
-                        ))}
-                      {!vals.length && <li className="text-sm text-muted">Aucune réponse</li>}
-                    </ul>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+        <FormStats fields={data.fields} responses={data.responses} mode={tab} anonymous={data.form.is_anonymous} />
       )}
       <Link href="/dashboard/forms" className="mt-6 inline-flex items-center gap-1 text-sm text-muted hover:text-fg">
         <ArrowLeft className="h-4 w-4" /> Tous les formulaires
